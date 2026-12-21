@@ -31,6 +31,19 @@
       }
     }
   </script>
+  async function syncLatestDividendData() {
+  try {
+    const res = await fetch('./dividend_data.json?t=' + Date.now());
+    if (!res.ok) return;
+    const data = await res.json();
+    console.log('已同步最新分红数据:', data.updated_at, data);
+    // 在这里把 data.stocks[code].latest_price 和 data.funds[code].nav
+    // 更新到你页面里的 holdings 数组，把 data.calendar_events 渲染到日历即可
+  } catch (e) {
+    console.warn('暂未读取到 dividend_data.json，继续使用本地缓存');
+  }
+}
+syncLatestDividendData();
   <style>
     body {
       background-color: #EDE7DE;
