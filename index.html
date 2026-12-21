@@ -4,1328 +4,278 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>收息越薪 - 股息率与被动月薪计算器</title>
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Fonts: Inter -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', '"PingFang SC"', '"Microsoft YaHei"', 'sans-serif'],
-          },
-          colors: {
-            cream: '#FAF6F0',
-            brand: {
-              orange: '#D97724',
-              light: '#F5E6D3',
-              gold: '#F0B66A',
-              brown: '#7A4319',
-              dark: '#4A260B',
-            }
-          }
-        }
-      }
-    }
-  </script>
-  async function syncLatestDividendData() {
-  try {
-    const res = await fetch('./dividend_data.json?t=' + Date.now());
-    if (!res.ok) return;
-    const data = await res.json();
-    console.log('已同步最新分红数据:', data.updated_at, data);
-    // 在这里把 data.stocks[code].latest_price 和 data.funds[code].nav
-    // 更新到你页面里的 holdings 数组，把 data.calendar_events 渲染到日历即可
-  } catch (e) {
-    console.warn('暂未读取到 dividend_data.json，继续使用本地缓存');
-  }
-}
-syncLatestDividendData();
   <style>
+    :root {
+      --bg: #FAF6F0;
+      --card: #FFFFFF;
+      --primary: #B45F27;
+      --primary-dark: #7A3B14;
+      --accent: #E68A3C;
+      --text: #2D241E;
+      --muted: #8C7E73;
+      --border: #EFE7DC;
+      --green: #16A34A;
+      --red: #DC2626;
+      --blue: #2563EB;
+      --orange: #EA580C;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     body {
-      background-color: #EDE7DE;
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
-      -webkit-tap-highlight-color: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 84px;
+      line-height: 1.45;
     }
-    .app-shell {
-      background-color: #FAF6F0;
-      min-height: 100vh;
-      box-shadow: 0 20px 60px rgba(74, 38, 11, 0.14);
+    .app { max-width: 480px; margin: 0 auto; min-height: 100vh; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 16px 10px; position: sticky; top: 0; background: var(--bg); z-index: 20;
     }
-    .hero-gradient {
-      background: linear-gradient(135deg, #7A4319 0%, #9B541D 52%, #B86522 100%);
+    .topbar h1 { font-size: 19px; font-weight: 700; }
+    .sync-badge {
+      font-size: 11px; color: var(--muted); background: #EFE7DC;
+      padding: 4px 10px; border-radius: 99px; cursor: pointer;
     }
-    .soft-shadow {
-      box-shadow: 0 4px 20px rgba(122, 67, 25, 0.06);
+    .page { display: none; padding: 0 14px 20px; }
+    .page.active { display: block; }
+
+    /* Hero Card */
+    .hero {
+      background: linear-gradient(135deg, #9A4E1D 0%, #5B2B0E 100%);
+      color: #fff; border-radius: 20px; padding: 20px; margin-bottom: 14px;
+      box-shadow: 0 8px 24px rgba(122, 59, 20, 0.22);
+      display: flex; justify-content: space-between; align-items: center;
     }
-    .tabular-nums {
-      font-variant-numeric: tabular-nums;
+    .hero-label { font-size: 13px; opacity: 0.85; }
+    .hero-val { font-size: 34px; font-weight: 800; letter-spacing: -0.5px; margin: 4px 0; }
+    .hero-val span { font-size: 15px; font-weight: 500; opacity: 0.85; }
+    .hero-sub { font-size: 12px; background: rgba(255,255,255,0.16); display: inline-block; padding: 3px 10px; border-radius: 99px; margin-top: 4px; }
+    .ring-wrap { position: relative; width: 86px; height: 86px; flex-shrink: 0; }
+    .ring-wrap svg { transform: rotate(-90deg); width: 86px; height: 86px; }
+    .ring-text {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; font-size: 15px; font-weight: 700;
     }
-    .no-scrollbar::-webkit-scrollbar {
-      display: none;
+    .ring-text small { font-size: 9px; opacity: 0.8; font-weight: 400; }
+
+    /* Card */
+    .card {
+      background: var(--card); border-radius: 16px; padding: 14px 16px;
+      margin-bottom: 12px; box-shadow: 0 2px 10px rgba(45, 36, 30, 0.04);
+      border: 1px solid var(--border);
     }
-    .no-scrollbar {
-      -ms-overflow-style: none;
-      scrollbar-width: none;
+    .card-title {
+      font-size: 15px; font-weight: 700; margin-bottom: 12px;
+      display: flex; align-items: center; justify-content: space-between;
     }
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(6px); }
-      to { opacity: 1; transform: translateY(0); }
+    .card-title::before {
+      content: ""; display: inline-block; width: 3px; height: 14px;
+      background: var(--accent); border-radius: 2px; margin-right: 7px;
     }
-    .animate-fade {
-      animation: fadeIn 0.22s ease-out forwards;
+    .card-title .left { display: flex; align-items: center; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+    .metric-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .metric-val { font-size: 17px; font-weight: 700; color: var(--text); }
+    .metric-val.orange { color: var(--primary); }
+    .metric-val.green { color: var(--green); }
+
+    /* Milestones */
+    .milestones { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+    .ms-item {
+      text-align: center; padding: 10px 4px; border-radius: 12px;
+      background: #FAF6F0; border: 1px solid var(--border); font-size: 11px; color: var(--muted);
     }
-    .progress-ring-circle {
-      transition: stroke-dashoffset 0.6s cubic-bezier(0.4, 0, 0.2, 1);
-      transform: rotate(-90deg);
-      transform-origin: 50% 50%;
+    .ms-item.done { background: #FFF4E6; border-color: #F4C790; color: var(--primary-dark); font-weight: 600; }
+    .ms-dot { width: 8px; height: 8px; border-radius: 50%; background: #D6CBC0; margin: 0 auto 5px; }
+    .ms-item.done .ms-dot { background: var(--accent); }
+
+    /* Switch / Segmented */
+    .seg {
+      display: flex; background: #EFE7DC; border-radius: 10px; padding: 3px; margin-bottom: 12px;
     }
+    .seg button {
+      flex: 1; border: none; background: transparent; padding: 7px 6px;
+      border-radius: 8px; font-size: 12px; color: var(--muted); font-weight: 600; cursor: pointer;
+    }
+    .seg button.active { background: #fff; color: var(--primary-dark); box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+
+    /* Holding Item */
+    .holding-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
+    .h-name { font-size: 16px; font-weight: 700; }
+    .h-code { font-size: 11px; color: var(--muted); margin-left: 6px; font-weight: 400; }
+    .h-tag { font-size: 10px; padding: 2px 7px; border-radius: 99px; background: #FFF4E6; color: var(--primary); font-weight: 600; }
+    .h-tag.free { background: #DCFCE7; color: var(--green); }
+    .h-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; font-size: 12px; }
+    .h-grid div span { display: block; color: var(--muted); font-size: 11px; }
+    .h-grid div b { font-size: 13px; color: var(--text); }
+    .h-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+
+    /* Buttons */
+    .btn {
+      border: none; border-radius: 10px; padding: 8px 12px; font-size: 12px;
+      font-weight: 600; cursor: pointer; background: var(--primary); color: #fff;
+    }
+    .btn.outline { background: #FFF; color: var(--primary); border: 1px solid #E5CBB0; }
+    .btn.soft { background: #FAF0E4; color: var(--primary-dark); }
+    .btn.danger { background: #FEE2E2; color: var(--red); }
+    .btn.full { width: 100%; padding: 11px; font-size: 14px; }
+    .btn.sm { padding: 6px 10px; font-size: 11px; }
+
+    /* Calendar */
+    .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .cal-head button {
+      border: 1px solid var(--border); background: #FAF6F0; color: var(--primary-dark);
+      width: 30px; height: 30px; border-radius: 8px; font-size: 16px; cursor: pointer;
+    }
+    .cal-head b { font-size: 15px; }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+    .cal-dow { font-size: 11px; color: var(--muted); padding-bottom: 4px; }
+    .cal-cell {
+      height: 44px; border-radius: 10px; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; font-size: 13px; cursor: pointer;
+      position: relative; border: 1px solid transparent;
+    }
+    .cal-cell.other { color: #CFC4B8; }
+    .cal-cell.today { background: #FFF4E6; font-weight: 700; color: var(--primary); }
+    .cal-cell.selected { border-color: var(--accent); background: #FFEAD1; font-weight: 700; }
+    .dots { display: flex; gap: 2px; margin-top: 2px; height: 5px; }
+    .dot { width: 5px; height: 5px; border-radius: 50%; }
+    .dot.reg { background: var(--blue); }
+    .dot.ex { background: var(--orange); }
+    .dot.pay { background: var(--green); }
+    .legend { display: flex; justify-content: center; gap: 16px; font-size: 11px; color: var(--muted); margin-top: 10px; }
+    .legend span { display: flex; align-items: center; gap: 4px; }
+
+    /* Bar Chart */
+    .bars { display: flex; align-items: flex-end; gap: 6px; height: 110px; padding-top: 12px; }
+    .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; }
+    .bar { width: 100%; max-width: 18px; background: linear-gradient(180deg, #E68A3C, #B45F27); border-radius: 4px 4px 0 0; min-height: 2px; }
+    .bar-lbl { font-size: 10px; color: var(--muted); margin-top: 4px; }
+
+    /* Event / TX row */
+    .row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px;
+    }
+    .row:last-child { border-bottom: none; }
+    .row small { color: var(--muted); font-size: 11px; display: block; }
+
+    /* Bottom Nav */
+    .nav {
+      position: fixed; bottom: 0; left: 0; right: 0; background: #fff;
+      border-top: 1px solid var(--border); display: flex; justify-content: center; z-index: 30;
+    }
+    .nav-inner { display: flex; width: 100%; max-width: 480px; }
+    .nav button {
+      flex: 1; border: none; background: none; padding: 10px 0 12px;
+      font-size: 11px; color: var(--muted); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px;
+    }
+    .nav button.active { color: var(--primary); font-weight: 700; }
+    .nav button .ico { font-size: 18px; }
+
+    /* Modal */
+    .modal-mask {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.45); display: none;
+      align-items: flex-end; justify-content: center; z-index: 50;
+    }
+    .modal-mask.show { display: flex; }
+    .modal {
+      background: #fff; width: 100%; max-width: 480px; border-radius: 20px 20px 0 0;
+      padding: 18px 16px 26px; max-height: 88vh; overflow-y: auto;
+    }
+    .modal h3 { font-size: 16px; margin-bottom: 14px; display: flex; justify-content: space-between; }
+    .form-group { margin-bottom: 10px; }
+    .form-group label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .form-group input, .form-group select {
+      width: 100%; padding: 9px 10px; border: 1px solid #DFD5C8; border-radius: 10px; font-size: 14px;
+    }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .tx-list { max-height: 220px; overflow-y: auto; margin-top: 8px; }
   </style>
 </head>
-<body class="flex justify-center">
-  <!-- Mobile-first App Container (480px centered shell) -->
-  <div class="app-shell w-full max-w-[480px] relative pb-24 flex flex-col">
+<body>
+<div class="app">
+  <div class="topbar">
+    <h1>收息越薪</h1>
+    <div class="sync-badge" id="syncStatus" onclick="syncRemoteData(true)">同步中...</div>
+  </div>
 
-    <!-- Top Header -->
-    <header class="sticky top-0 z-30 bg-[#FAF6F0]/95 backdrop-blur-md px-4 pt-3 pb-2.5 flex items-center justify-between">
-      <div class="w-12"></div>
-      <h1 class="text-[17px] font-semibold text-stone-800 tracking-wide">收息越薪</h1>
-      <button onclick="openSettingsModal()" title="指标设置" class="p-1.5 bg-white/90 border border-stone-200/80 rounded-full shadow-sm text-stone-600 hover:text-brand-orange transition">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="3"></circle>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+  <!-- 首页 -->
+  <div class="page active" id="page-home">
+    <div class="hero">
+      <div>
+        <div class="hero-label">被动月薪（预估）</div>
+        <div class="hero-val" id="heroMonthly">¥0.00 <span>/月</span></div>
+        <div class="hero-sub" id="heroYield">真实总股息率 0.00%</div>
+      </div>
+      <div class="ring-wrap">
+        <svg viewBox="0 0 100 100">
+          <circle cx="50" cy="50" r="42" stroke="rgba(255,255,255,0.22)" stroke-width="8" fill="none" />
+          <circle id="ringBar" cx="50" cy="50" r="42" stroke="#FBBF24" stroke-width="8" fill="none"
+            stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9" />
         </svg>
-      </button>
-    </header>
-
-    <!-- Account & Method Badge Row -->
-    <div class="px-4 pb-3 flex items-center justify-between gap-2">
-      <button onclick="switchTab('holdings')" class="inline-flex items-center gap-1 bg-[#F2E9DE] border border-[#E5D6C5] text-xs px-3 py-1.5 rounded-lg text-stone-600 hover:bg-[#EBDFD1] transition">
-        <span>账户：</span>
-        <span class="font-semibold text-brand-orange" id="accountNameDisplay">我的A股与红利组合</span>
-        <svg class="w-3.5 h-3.5 text-brand-orange" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-      </button>
-      <button onclick="toggleCostMethod()" class="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white border border-brand-orange/30 text-brand-orange shadow-sm hover:bg-orange-50 transition" id="costMethodBadge">
-        全历史合并口径
-      </button>
+        <div class="ring-text"><span id="ringPct">0%</span><small>月薪替代率</small></div>
+      </div>
     </div>
 
-    <!-- Main Dynamic Content -->
-    <main id="mainContent" class="flex-1 px-4 space-y-4">
-      <!-- Views injected by JavaScript -->
-    </main>
-
-    <!-- Bottom Fixed Navigation -->
-    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[480px] bg-white/95 backdrop-blur-md border-t border-stone-200/70 px-3 py-2 flex justify-around items-center z-40">
-      <button onclick="switchTab('home')" id="nav-home" class="flex flex-col items-center gap-1 px-4 py-1 text-brand-orange transition">
-        <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3l9-8z"/></svg>
-        <span class="text-[11px] font-medium">首页</span>
-      </button>
-      <button onclick="switchTab('holdings')" id="nav-holdings" class="flex flex-col items-center gap-1 px-4 py-1 text-stone-400 hover:text-stone-600 transition">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
-        <span class="text-[11px] font-medium">持仓</span>
-      </button>
-      <button onclick="switchTab('dividends')" id="nav-dividends" class="flex flex-col items-center gap-1 px-4 py-1 text-stone-400 hover:text-stone-600 transition">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-        <span class="text-[11px] font-medium">分红</span>
-      </button>
-      <button onclick="switchTab('my')" id="nav-my" class="flex flex-col items-center gap-1 px-4 py-1 text-stone-400 hover:text-stone-600 transition">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
-        <span class="text-[11px] font-medium">我的</span>
-      </button>
-    </nav>
-
-    <!-- Toast Notification -->
-    <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-stone-800 text-white text-xs px-4 py-2 rounded-full shadow-lg opacity-0 pointer-events-none transition-opacity duration-200 whitespace-nowrap"></div>
-
-    <!-- Modal Container -->
-    <div id="modalBackdrop" class="fixed inset-0 bg-black/45 backdrop-blur-[2px] z-50 hidden items-end sm:items-center justify-center p-0 sm:p-4" onclick="closeModalOnBackdrop(event)">
-      <div id="modalPanel" class="bg-white w-full max-w-[460px] rounded-t-3xl sm:rounded-2xl p-5 max-h-[88vh] overflow-y-auto shadow-2xl animate-fade">
-        <!-- Modal content injected by JS -->
+    <div class="card">
+      <div class="grid3">
+        <div><div class="metric-label">年化分红率</div><div class="metric-val orange" id="homeAnnualYield">0.00%</div></div>
+        <div><div class="metric-label">累计已分红</div><div class="metric-val" id="homeReceivedDiv">¥0</div></div>
+        <div><div class="metric-label">预计年分红</div><div class="metric-val green" id="homeEstAnnualDiv">¥0</div></div>
       </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><div class="left">今日分红事项</div><small id="todayStr" style="color:var(--muted);font-weight:400;"></small></div>
+      <div id="todayEvents" style="font-size:13px;color:var(--muted);">今日暂无登记 / 除息 / 派息事件</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><div class="left">财务自由度</div><small id="msProgress" style="color:var(--primary);"></small></div>
+      <div class="milestones" id="milestoneGrid"></div>
     </div>
   </div>
 
-  <script>
-    // =========================================================
-    // 1. Default Exact Preset Data (Full History + Current Cycle)
-    // =========================================================
-    const STORAGE_KEY = 'shouxi_yuexin_v2_fullhistory';
-
-    function createDefaultState() {
-      return {
-        accountName: '我的A股与红利组合',
-        targetMonthlySalary: 20000,
-        costMethod: 'fullHistory', // 'fullHistory' (默认全历史合并口径) | 'currentCycle' (当前周期口径)
-        homeDetailsExpanded: false,
-        milestones: [
-          { id: 'm1', name: '网络宽带', amount: 150, icon: 'wifi' },
-          { id: 'm2', name: '水电燃气', amount: 300, icon: 'bolt' },
-          { id: 'm3', name: '水果零食', amount: 500, icon: 'apple' },
-          { id: 'm4', name: '养车支出', amount: 1200, icon: 'car' },
-          { id: 'm5', name: '衣装配饰', amount: 1500, icon: 'shirt' },
-          { id: 'm6', name: '一日三餐', amount: 2000, icon: 'utensils' },
-          { id: 'm7', name: '其他支出', amount: 6000, icon: 'box' },
-        ],
-        holdings: [
-          {
-            id: 'cmb',
-            name: '招商银行',
-            code: '600036',
-            type: 'stock', // 'stock' | 'fund'
-            shares: 10000,
-            price: 42.78,
-            currentCycleCost: 421177.12, // 当前第7周期净成本总额 (每股 42.118)
-            historicalOffset: 18907.52, // 2026-07-09 分红 10,030.00 + 6个已清仓周期净盈利 8,877.52
-            offsetNote: '含2026-07-09分红¥10,030.00 + 6个已清仓周期盈利¥8,877.52',
-            ttmDps: 2.00, // 近一年每股分红参考
-            annualDivRate: 0, // 基金专用
-            payMonths: [7],
-            dcaEnabled: false
-          },
-          {
-            id: 'cmcc',
-            name: '中国移动',
-            code: '600941',
-            type: 'stock',
-            shares: 1000,
-            price: 103.52,
-            currentCycleCost: 103151.50, // 当前第2周期净成本总额 (每股 103.152)
-            historicalOffset: 7566.15, // 第1周期已清仓盈利 7,566.15
-            offsetNote: '含第1周期已清仓盈利¥7,566.15',
-            ttmDps: 4.70,
-            annualDivRate: 0,
-            payMonths: [6, 9],
-            dcaEnabled: false
-          },
-          {
-            id: 'pingan',
-            name: '中国平安',
-            code: '601318',
-            type: 'stock',
-            shares: 500,
-            price: 53.69,
-            currentCycleCost: -3022.00, // 全历史净成本总额 -3,022.00 (每股 -6.044)
-            historicalOffset: 0, // 已直接体现在净成本 -3,022.00 中
-            offsetNote: '高频做T已全部回本并倒赚¥3,022.00现金',
-            ttmDps: 2.55,
-            annualDivRate: 0,
-            payMonths: [6, 10],
-            dcaEnabled: false
-          },
-          {
-            id: 'fg_hkdiv',
-            name: '富国恒生港股通红利低波动ETF联接A',
-            code: '019260',
-            type: 'fund',
-            shares: 22726.30,
-            price: 1.1918, // 参考净值
-            currentCycleCost: 28723.11, // 当前总成本 (均价 1.2639 元/份)
-            historicalOffset: 0,
-            offsetNote: '工作日每日定投¥200（扣费¥0.24，净投¥199.76）',
-            ttmDps: 0,
-            annualDivRate: 0.05, // 预计年化分红率 5.0%
-            payMonths: [3, 6, 9, 12],
-            dcaEnabled: true,
-            dcaAmount: 200,
-            dcaFee: 0.24
-          }
-        ],
-        dividendLogs: [
-          {
-            id: 'div_cmb_20260709',
-            date: '2026-07-09',
-            holdingId: 'cmb',
-            holdingName: '招商银行',
-            amount: 10030.00,
-            note: '年度现金分红派息（已计入全历史成本抵减）',
-            appliedToCost: true
-          }
-        ],
-        dcaLogs: [
-          {
-            id: 'dca_init_20261217',
-            date: '2026-12-17',
-            holdingId: 'fg_hkdiv',
-            grossAmount: 200.00,
-            fee: 0.24,
-            netAmount: 199.76,
-            nav: 1.1918,
-            sharesAdded: 167.61,
-            note: '参考已确认定投记录'
-          }
-        ]
-      };
-    }
-
-    let state = loadState();
-    let currentTab = 'home';
-
-    function loadState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.holdings)) {
-            return { ...createDefaultState(), ...parsed };
-          }
-        }
-      } catch (e) {
-        console.error('Failed to load state from localStorage:', e);
-      }
-      return createDefaultState();
-    }
-
-    function saveState() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      } catch (e) {
-        console.error('Failed to save state to localStorage:', e);
-      }
-    }
-
-    function showToast(msg) {
-      const el = document.getElementById('toast');
-      el.textContent = msg;
-      el.classList.remove('opacity-0');
-      el.classList.add('opacity-100');
-      clearTimeout(window._toastTimer);
-      window._toastTimer = setTimeout(() => {
-        el.classList.remove('opacity-100');
-        el.classList.add('opacity-0');
-      }, 2400);
-    }
-
-    function fmtMoney(num, digits = 2) {
-      if (num === null || num === undefined || isNaN(num)) return '0.00';
-      return Number(num).toLocaleString('zh-CN', {
-        minimumFractionDigits: digits,
-        maximumFractionDigits: digits
-      });
-    }
-
-    // =========================================================
-    // 2. Financial Calculation Engine
-    // =========================================================
-    function calcHoldingMetrics(h, method = state.costMethod) {
-      const shares = Number(h.shares) || 0;
-      const price = Number(h.price) || 0;
-      const marketValue = shares * price;
-
-      const currentCycleCost = Number(h.currentCycleCost) || 0;
-      const historicalOffset = Number(h.historicalOffset) || 0;
-
-      // 全历史合并成本 = 当前周期成本 - 历史已实现收益与分红抵减额
-      const fullHistoryCost = currentCycleCost - historicalOffset;
-      const totalCost = method === 'fullHistory' ? fullHistoryCost : currentCycleCost;
-      const unitCost = shares > 0 ? totalCost / shares : 0;
-
-      // 预计年分红
-      let estAnnualDiv = 0;
-      if (h.type === 'fund') {
-        const rate = Number(h.annualDivRate) || 0;
-        estAnnualDiv = marketValue * rate;
-      } else {
-        estAnnualDiv = shares * (Number(h.ttmDps) || 0);
-      }
-
-      const isNegativeOrZeroCost = totalCost <= 0 && shares > 0;
-      const yieldOnCost = totalCost > 0 ? (estAnnualDiv / totalCost) * 100 : null;
-      const marketYield = marketValue > 0 ? (estAnnualDiv / marketValue) * 100 : 0;
-
-      return {
-        shares,
-        price,
-        marketValue,
-        currentCycleCost,
-        historicalOffset,
-        fullHistoryCost,
-        totalCost,
-        unitCost,
-        estAnnualDiv,
-        isNegativeOrZeroCost,
-        yieldOnCost,
-        marketYield
-      };
-    }
-
-    function calcPortfolioSummary(method = state.costMethod) {
-      let totalMarketValue = 0;
-      let totalPositiveCost = 0;
-      let totalNetCostAll = 0;
-      let totalEstAnnualDiv = 0;
-      let negativeCostCount = 0;
-
-      const details = state.holdings.map(h => {
-        const m = calcHoldingMetrics(h, method);
-        totalMarketValue += m.marketValue;
-        totalNetCostAll += m.totalCost;
-        if (m.totalCost > 0) totalPositiveCost += m.totalCost;
-        if (m.isNegativeOrZeroCost) negativeCostCount++;
-        totalEstAnnualDiv += m.estAnnualDiv;
-        return { holding: h, metrics: m };
-      });
-
-      const passiveMonthly = totalEstAnnualDiv / 12;
-      const target = Math.max(1, Number(state.targetMonthlySalary) || 20000);
-      const rawReplacementRate = (passiveMonthly / target) * 100;
-      const replacementRate = Math.min(100, rawReplacementRate);
-
-      // 整体真实股息率 = 预计总年分红 / 正成本标的净成本合计 (不让负成本白嫖仓拉偏分母)
-      const portfolioYieldOnCost = totalPositiveCost > 0 ? (totalEstAnnualDiv / totalPositiveCost) * 100 : 0;
-      const portfolioMarketYield = totalMarketValue > 0 ? (totalEstAnnualDiv / totalMarketValue) * 100 : 0;
-
-      // 今年已落袋分红
-      const ytdDiv = state.dividendLogs.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
-
-      // 财务自由度 7 项里程碑（按顺序累加覆盖）
-      let remaining = passiveMonthly;
-      let unlockedCount = 0;
-      let lastUnlocked = null;
-      let nextGoal = null;
-      const milestoneStatuses = state.milestones.map(ms => {
-        const need = Number(ms.amount) || 0;
-        if (remaining >= need) {
-          remaining -= need;
-          unlockedCount++;
-          lastUnlocked = ms;
-          return { ...ms, unlocked: true };
-        } else {
-          if (!nextGoal) nextGoal = ms;
-          return { ...ms, unlocked: false };
-        }
-      });
-
-      return {
-        details,
-        totalMarketValue,
-        totalPositiveCost,
-        totalNetCostAll,
-        totalEstAnnualDiv,
-        negativeCostCount,
-        passiveMonthly,
-        replacementRate,
-        rawReplacementRate,
-        portfolioYieldOnCost,
-        portfolioMarketYield,
-        ytdDiv,
-        milestoneStatuses,
-        unlockedCount,
-        lastUnlocked,
-        nextGoal
-      };
-    }
-
-    function getMilestoneIcon(name) {
-      const icons = {
-        wifi: `<svg class="w-4 h-4 text-stone-600" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0"/></svg>`,
-        bolt: `<svg class="w-4 h-4 text-sky-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>`,
-        apple: `<svg class="w-4 h-4 text-amber-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2a4 4 0 014 4c0 1.5-.8 2.8-2 3.4 2.5.7 4 3.1 4 5.6 0 4-3 7-6 7s-6-3-6-7c0-2.5 1.5-4.9 4-5.6-1.2-.6-2-1.9-2-3.4a4 4 0 014-4z"/></svg>`,
-        car: `<svg class="w-4 h-4 text-emerald-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 17h14v-5l-2-5H7l-2 5v5zM7 17v2m10-2v2M7 12h10"/></svg>`,
-        shirt: `<svg class="w-4 h-4 text-amber-700" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 4l4 4-3 2v10H7V10L4 8l4-4 4 2 4-2z"/></svg>`,
-        utensils: `<svg class="w-4 h-4 text-lime-600" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 12h16M5 12a7 7 0 0114 0M3 16h18"/></svg>`,
-        box: `<svg class="w-4 h-4 text-indigo-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>`
-      };
-      return icons[name] || icons.box;
-    }
-
-    // =========================================================
-    // 3. Navigation & Render Engine
-    // =========================================================
-    function switchTab(tab) {
-      currentTab = tab;
-      ['home', 'holdings', 'dividends', 'my'].forEach(t => {
-        const btn = document.getElementById(`nav-${t}`);
-        if (t === tab) {
-          btn.classList.remove('text-stone-400');
-          btn.classList.add('text-brand-orange');
-        } else {
-          btn.classList.add('text-stone-400');
-          btn.classList.remove('text-brand-orange');
-        }
-      });
-      render();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-
-    function toggleCostMethod() {
-      state.costMethod = state.costMethod === 'fullHistory' ? 'currentCycle' : 'fullHistory';
-      saveState();
-      render();
-      showToast(state.costMethod === 'fullHistory' ? '已切换：全历史合并收益+分红口径' : '已切换：当前持仓周期口径');
-    }
-
-    function setCostMethod(method) {
-      state.costMethod = method;
-      saveState();
-      render();
-      showToast(method === 'fullHistory' ? '已切换：全历史合并口径' : '已切换：当前周期口径');
-    }
-
-    function render() {
-      document.getElementById('accountNameDisplay').textContent = state.accountName || '我的A股与红利组合';
-      document.getElementById('costMethodBadge').textContent =
-        state.costMethod === 'fullHistory' ? '全历史合并口径' : '当前周期口径';
-
-      const main = document.getElementById('mainContent');
-      if (currentTab === 'home') {
-        main.innerHTML = renderHome();
-      } else if (currentTab === 'holdings') {
-        main.innerHTML = renderHoldings();
-      } else if (currentTab === 'dividends') {
-        main.innerHTML = renderDividends();
-      } else {
-        main.innerHTML = renderMy();
-      }
-    }
-
-    // ---------------- Home View ----------------
-    function renderHome() {
-      const s = calcPortfolioSummary();
-      const radius = 38;
-      const circumference = 2 * Math.PI * radius;
-      const offset = circumference - (s.replacementRate / 100) * circumference;
-
-      return `
-        <div class="space-y-4 animate-fade">
-          <!-- Hero Gradient Card -->
-          <section class="hero-gradient rounded-2xl p-5 text-white relative overflow-hidden soft-shadow">
-            <div class="flex items-center justify-between relative z-10">
-              <div class="space-y-2.5 flex-1 pr-2">
-                <div class="text-xs text-white/80 font-medium tracking-wide">被动月薪（预计年分红 ÷ 12）</div>
-                <div class="flex items-baseline gap-1">
-                  <span class="text-lg font-medium text-white/85">¥</span>
-                  <span class="text-[32px] leading-none font-bold tabular-nums tracking-tight">${fmtMoney(s.passiveMonthly, 2)}</span>
-                  <span class="text-xs text-white/75 ml-0.5">/月</span>
-                </div>
-                <div class="inline-flex items-center gap-1.5 bg-white/15 border border-white/20 text-[11px] px-2.5 py-1 rounded-full text-amber-100">
-                  <span>整体真实股息率</span>
-                  <span class="font-bold tabular-nums">${s.portfolioYieldOnCost.toFixed(2)}%</span>
-                </div>
-                <div class="pt-1 text-xs text-brand-gold flex items-center gap-1 cursor-pointer" onclick="openSettingsModal()">
-                  <span>目标月薪 ¥${fmtMoney(state.targetMonthlySalary, 0)} · 尚差 ¥${fmtMoney(Math.max(0, state.targetMonthlySalary - s.passiveMonthly), 0)}/月</span>
-                  <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-                </div>
-              </div>
-
-              <!-- Circular Replacement Rate Ring -->
-              <div class="relative w-[100px] h-[100px] shrink-0 flex items-center justify-center">
-                <svg class="w-full h-full" viewBox="0 0 100 100">
-                  <circle cx="50" cy="50" r="${radius}" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="7"></circle>
-                  <circle class="progress-ring-circle" cx="50" cy="50" r="${radius}" fill="none" stroke="#F0A54A" stroke-width="7" stroke-linecap="round"
-                    stroke-dasharray="${circumference}" stroke-dashoffset="${offset}"></circle>
-                </svg>
-                <div class="absolute inset-0 flex flex-col items-center justify-center">
-                  <span class="text-[19px] font-bold tabular-nums leading-tight">${s.rawReplacementRate.toFixed(1)}%</span>
-                  <span class="text-[10px] text-white/75 mt-0.5">月薪替代率</span>
-                </div>
-              </div>
-            </div>
-            <div class="absolute -right-8 -top-8 w-36 h-36 bg-white/5 rounded-full pointer-events-none"></div>
-          </section>
-
-          <!-- Motto Line -->
-          <div class="flex items-center gap-2 px-1 py-0.5">
-            <span class="w-[3px] h-3.5 bg-brand-orange rounded-full"></span>
-            <p class="text-[13px] text-stone-400 italic tracking-wide">今天多持一股，明天多得一分红</p>
-          </div>
-
-          <!-- 3-Column Metrics Card -->
-          <section class="bg-white rounded-2xl soft-shadow overflow-hidden">
-            <div class="grid grid-cols-3 divide-x divide-stone-100 py-4 px-2 text-center">
-              <div class="px-1">
-                <div class="text-xs text-stone-400 mb-1.5">年化分红率</div>
-                <div class="text-[17px] font-bold text-stone-800 tabular-nums">${s.portfolioYieldOnCost.toFixed(2)}%</div>
-              </div>
-              <div class="px-1">
-                <div class="text-xs text-stone-400 mb-1.5">今年已落袋分红</div>
-                <div class="text-[15px] font-bold text-stone-800 tabular-nums">¥${fmtMoney(s.ytdDiv, 2)}</div>
-              </div>
-              <div class="px-1">
-                <div class="text-xs text-stone-400 mb-1.5">预计年分红</div>
-                <div class="text-[15px] font-bold text-stone-800 tabular-nums">¥${fmtMoney(s.totalEstAnnualDiv, 2)}</div>
-              </div>
-            </div>
-
-            ${state.homeDetailsExpanded ? `
-              <div class="bg-[#FCF9F5] border-t border-stone-100 px-4 py-3 grid grid-cols-2 gap-3 text-xs animate-fade">
-                <div class="flex justify-between">
-                  <span class="text-stone-400">正成本合计</span>
-                  <span class="font-semibold text-stone-700 tabular-nums">¥${fmtMoney(s.totalPositiveCost, 2)}</span>
-                </div>
-                <div class="flex justify-between">
-                  <span class="text-stone-400">当前总市值</span>
-                  <span class="font-semibold text-stone-700 tabular-nums">¥${fmtMoney(s.totalMarketValue, 2)}</span>
-                </div>
-                <div class="flex justify-between">
-                  <span class="text-stone-400">市值股息率</span>
-                  <span class="font-semibold text-stone-700 tabular-nums">${s.portfolioMarketYield.toFixed(2)}%</span>
-                </div>
-                <div class="flex justify-between">
-                  <span class="text-stone-400">白嫖负成本仓</span>
-                  <span class="font-semibold text-brand-orange tabular-nums">${s.negativeCostCount} 只</span>
-                </div>
-              </div>
-            ` : ''}
-
-            <div class="border-t border-stone-100 flex divide-x divide-stone-100 text-xs text-stone-500">
-              <button onclick="toggleHomeDetails()" class="flex-1 py-2.5 flex items-center justify-center gap-1 hover:bg-stone-50 transition">
-                <span>${state.homeDetailsExpanded ? '收起详情' : '展开详情'}</span>
-                <svg class="w-3.5 h-3.5 transition-transform ${state.homeDetailsExpanded ? 'rotate-180' : ''}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
-              </button>
-              <button onclick="openSettingsModal()" class="flex-1 py-2.5 flex items-center justify-center gap-1 hover:bg-stone-50 transition">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v2m0 16v2m10-10h-2M4 12H2"/></svg>
-                <span>设置目标</span>
-              </button>
-            </div>
-          </section>
-
-          <!-- Financial Freedom Milestones (7 items) -->
-          <section class="bg-white rounded-2xl p-4 soft-shadow">
-            <div class="flex items-center justify-between mb-4">
-              <div class="flex items-center gap-2">
-                <span class="w-[3px] h-4 bg-brand-orange rounded-full"></span>
-                <h2 class="text-[15px] font-semibold text-stone-800">财务自由度</h2>
-              </div>
-              <span class="text-xs text-stone-400 font-medium tabular-nums">${s.unlockedCount}/${s.milestoneStatuses.length} 已达成</span>
-            </div>
-
-            <div class="flex overflow-x-auto no-scrollbar gap-2.5 pb-2">
-              ${s.milestoneStatuses.map(ms => `
-                <div class="flex flex-col items-center shrink-0 w-16 gap-1.5">
-                  <div class="w-5 h-5 rounded-full ${ms.unlocked ? 'bg-brand-orange shadow-sm' : 'bg-stone-200'} transition-colors flex items-center justify-center">
-                    ${ms.unlocked ? `<svg class="w-3 h-3 text-white" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>` : ''}
-                  </div>
-                  <div class="w-9 h-9 rounded-full ${ms.unlocked ? 'bg-orange-50 border-orange-200' : 'bg-stone-50 border-stone-100'} flex items-center justify-center border">
-                    ${getMilestoneIcon(ms.icon)}
-                  </div>
-                  <span class="text-[11px] ${ms.unlocked ? 'text-stone-700 font-medium' : 'text-stone-400'} whitespace-nowrap">${ms.name}</span>
-                  <span class="text-[10px] text-stone-400 tabular-nums">¥${fmtMoney(ms.amount, 0)}</span>
-                </div>
-              `).join('')}
-            </div>
-
-            <div class="mt-3 bg-[#FAF6F0] rounded-xl p-3 text-xs space-y-1">
-              <div class="flex items-center justify-between">
-                <span class="text-stone-500">已解锁：<span class="font-semibold text-brand-orange">${s.lastUnlocked ? s.lastUnlocked.name : '待解锁首项目标'}</span></span>
-                <span class="text-stone-400 tabular-nums">当前 ¥${fmtMoney(s.passiveMonthly, 0)}/月</span>
-              </div>
-              <div class="text-stone-500">
-                ${s.nextGoal ? `下一目标：<span class="font-medium text-stone-700">${s.nextGoal.name}</span>（¥${fmtMoney(s.nextGoal.amount, 0)}/月）` : '🎉 全部 7 项生活开支已由股息覆盖！'}
-              </div>
-            </div>
-          </section>
-
-          <!-- Quick Holdings Preview -->
-          <section class="bg-white rounded-2xl p-4 soft-shadow">
-            <div class="flex items-center justify-between mb-3">
-              <div class="flex items-center gap-2">
-                <span class="w-[3px] h-4 bg-brand-orange rounded-full"></span>
-                <h2 class="text-[15px] font-semibold text-stone-800">核心持仓速览</h2>
-              </div>
-              <button onclick="switchTab('holdings')" class="text-xs text-brand-orange font-medium flex items-center gap-0.5">
-                <span>管理全部 (${state.holdings.length})</span>
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-              </button>
-            </div>
-            <div class="divide-y divide-stone-100">
-              ${s.details.map(({ holding: h, metrics: m }) => `
-                <div class="py-2.5 flex items-center justify-between text-xs">
-                  <div>
-                    <div class="font-semibold text-stone-800 flex items-center gap-1.5">
-                      <span>${h.name}</span>
-                      ${m.isNegativeOrZeroCost ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-orange-100 text-brand-orange font-semibold">白嫖仓</span>` : ''}
-                    </div>
-                    <div class="text-[11px] text-stone-400 tabular-nums mt-0.5">真实成本 ¥${fmtMoney(m.unitCost, h.type === 'fund' ? 4 : 3)} · 预估年息 ¥${fmtMoney(m.estAnnualDiv, 0)}</div>
-                  </div>
-                  <div class="text-right font-bold tabular-nums ${m.isNegativeOrZeroCost ? 'text-brand-orange' : 'text-stone-800'}">
-                    ${m.isNegativeOrZeroCost ? '已回本 / ∞' : (m.yieldOnCost !== null ? m.yieldOnCost.toFixed(2) + '%' : '--')}
-                  </div>
-                </div>
-              `).join('')}
-            </div>
-          </section>
-        </div>
-      `;
-    }
-
-    // ---------------- Holdings View ----------------
-    function renderHoldings() {
-      const s = calcPortfolioSummary();
-      return `
-        <div class="space-y-3.5 animate-fade">
-          <!-- One-Click Cost Method Switch -->
-          <div class="bg-white rounded-2xl p-1.5 soft-shadow flex items-center gap-1.5">
-            <button onclick="setCostMethod('fullHistory')" class="flex-1 py-2 text-xs font-semibold rounded-xl transition ${state.costMethod === 'fullHistory' ? 'bg-brand-orange text-white shadow-sm' : 'text-stone-500 hover:bg-stone-50'}">
-              全历史合并成本（推荐）
-            </button>
-            <button onclick="setCostMethod('currentCycle')" class="flex-1 py-2 text-xs font-semibold rounded-xl transition ${state.costMethod === 'currentCycle' ? 'bg-brand-orange text-white shadow-sm' : 'text-stone-500 hover:bg-stone-50'}">
-              当前周期成本
-            </button>
-          </div>
-
-          <!-- Summary Strip -->
-          <div class="bg-white rounded-2xl p-4 soft-shadow grid grid-cols-3 gap-2 text-center">
-            <div>
-              <div class="text-[11px] text-stone-400">总市值</div>
-              <div class="text-sm font-bold text-stone-800 tabular-nums mt-0.5">¥${fmtMoney(s.totalMarketValue, 0)}</div>
-            </div>
-            <div>
-              <div class="text-[11px] text-stone-400">正成本合计</div>
-              <div class="text-sm font-bold text-stone-800 tabular-nums mt-0.5">¥${fmtMoney(s.totalPositiveCost, 0)}</div>
-            </div>
-            <div>
-              <div class="text-[11px] text-stone-400">整体真实股息率</div>
-              <div class="text-sm font-bold text-brand-orange tabular-nums mt-0.5">${s.portfolioYieldOnCost.toFixed(2)}%</div>
-            </div>
-          </div>
-
-          <!-- Action Header -->
-          <div class="flex items-center justify-between px-1">
-            <h2 class="text-sm font-semibold text-stone-700">持仓标的明细 (${state.holdings.length})</h2>
-            <button onclick="openAddHoldingModal()" class="text-xs font-medium bg-brand-orange text-white px-3.5 py-1.5 rounded-full shadow-sm hover:opacity-90 transition">
-              + 新增股票 / 基金
-            </button>
-          </div>
-
-          <!-- Holding Cards -->
-          <div class="space-y-3">
-            ${s.details.map(({ holding: h, metrics: m }) => `
-              <div class="bg-white rounded-2xl p-4 soft-shadow space-y-3 border ${m.isNegativeOrZeroCost ? 'border-orange-200' : 'border-transparent'}">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="min-w-0">
-                    <div class="flex items-center flex-wrap gap-1.5">
-                      <span class="text-[15px] font-bold text-stone-800">${h.name}</span>
-                      <span class="text-[10px] bg-stone-100 text-stone-500 px-1.5 py-0.5 rounded font-medium">${h.code}</span>
-                      <span class="text-[10px] px-1.5 py-0.5 rounded font-medium ${h.type === 'fund' ? 'bg-sky-50 text-sky-600' : 'bg-amber-50 text-amber-700'}">${h.type === 'fund' ? '基金' : '股票'}</span>
-                      ${m.isNegativeOrZeroCost ? `<span class="text-[10px] font-bold bg-orange-100 text-brand-orange px-2 py-0.5 rounded-full">已回本白嫖仓</span>` : ''}
-                    </div>
-                    <div class="text-xs text-stone-400 mt-1 tabular-nums">
-                      ${h.type === 'fund'
-                        ? `持有 ${fmtMoney(m.shares, 2)} 份 · 净值 ${fmtMoney(m.price, 4)} · 年化分红率 ${(Number(h.annualDivRate)*100).toFixed(1)}%`
-                        : `持仓 ${m.shares.toLocaleString()} 股 · 现价 ¥${fmtMoney(m.price, 2)} · 每股分红 ¥${fmtMoney(h.ttmDps, 2)}`
-                      }
-                    </div>
-                  </div>
-                  <div class="text-right shrink-0">
-                    <div class="text-[10px] text-stone-400">真实股息率</div>
-                    <div class="text-base font-bold tabular-nums ${m.isNegativeOrZeroCost ? 'text-brand-orange' : 'text-brand-brown'}">
-                      ${m.isNegativeOrZeroCost ? '已回本 / 无限大' : (m.yieldOnCost !== null ? '≈ ' + m.yieldOnCost.toFixed(2) + '%' : '--')}
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Metrics Grid -->
-                <div class="grid grid-cols-3 gap-2 bg-[#FAF6F0] rounded-xl p-2.5 text-center text-xs">
-                  <div>
-                    <div class="text-[10px] text-stone-400">真实摊薄成本</div>
-                    <div class="font-semibold tabular-nums mt-0.5 ${m.unitCost <= 0 ? 'text-brand-orange' : 'text-stone-800'}">
-                      ${h.type === 'fund' ? fmtMoney(m.unitCost, 4) : '¥' + fmtMoney(m.unitCost, 3)}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-[10px] text-stone-400">总成本 (${state.costMethod === 'fullHistory' ? '全历史' : '当前'})</div>
-                    <div class="font-semibold tabular-nums mt-0.5 ${m.totalCost <= 0 ? 'text-brand-orange' : 'text-stone-800'}">
-                      ¥${fmtMoney(m.totalCost, 2)}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-[10px] text-stone-400">预计年分红</div>
-                    <div class="font-semibold text-stone-800 tabular-nums mt-0.5">¥${fmtMoney(m.estAnnualDiv, 2)}</div>
-                  </div>
-                </div>
-
-                ${h.offsetNote ? `<div class="text-[11px] text-stone-400 leading-relaxed">说明：${h.offsetNote}</div>` : ''}
-
-                ${h.dcaEnabled ? `
-                  <div class="pt-1">
-                    <button onclick="openDcaModal('${h.id}')" class="w-full py-2.5 bg-gradient-to-r from-[#7A4319] to-[#B86522] text-white text-xs font-semibold rounded-xl shadow-sm hover:opacity-95 transition flex items-center justify-center gap-1.5">
-                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg>
-                      <span>+定投¥${h.dcaAmount || 200}（扣费¥${(h.dcaFee || 0.24).toFixed(2)}，净投¥${((h.dcaAmount || 200) - (h.dcaFee || 0.24)).toFixed(2)}）</span>
-                    </button>
-                  </div>
-                ` : ''}
-
-                <div class="flex items-center justify-between pt-2 border-t border-stone-100 text-xs">
-                  <button onclick="openEditHoldingModal('${h.id}')" class="text-brand-orange font-medium hover:underline">编辑参数 / 抵减额</button>
-                  <button onclick="deleteHolding('${h.id}')" class="text-stone-400 hover:text-rose-500">删除</button>
-                </div>
-              </div>
-            `).join('')}
-          </div>
-        </div>
-      `;
-    }
-
-    // ---------------- Dividends View ----------------
-    function renderDividends() {
-      const s = calcPortfolioSummary();
-      const monthlyActual = Array(12).fill(0);
-      state.dividendLogs.forEach(log => {
-        const m = parseInt((log.date || '').split('-')[1], 10);
-        if (m >= 1 && m <= 12) monthlyActual[m - 1] += Number(log.amount) || 0;
-      });
-      const maxVal = Math.max(1000, ...monthlyActual);
-
-      return `
-        <div class="space-y-4 animate-fade">
-          <!-- 12-Month Bar Chart -->
-          <div class="bg-white rounded-2xl p-4 soft-shadow">
-            <div class="flex items-center justify-between mb-3">
-              <div class="flex items-center gap-2">
-                <span class="w-[3px] h-4 bg-brand-orange rounded-full"></span>
-                <h2 class="text-[15px] font-semibold text-stone-800">12个月已落袋分红分布</h2>
-              </div>
-              <span class="text-xs text-brand-orange font-semibold tabular-nums">合计 ¥${fmtMoney(s.ytdDiv, 2)}</span>
-            </div>
-            <div class="h-40 flex items-end justify-between gap-1.5 pt-5 pb-1 px-1 border-b border-stone-100">
-              ${monthlyActual.map((val, idx) => {
-                const pct = val > 0 ? Math.max(12, (val / maxVal) * 100) : 5;
-                return `
-                  <div class="flex-1 flex flex-col items-center justify-end h-full gap-1">
-                    ${val > 0 ? `<span class="text-[8px] font-semibold text-brand-orange tabular-nums leading-none">${(val/1000).toFixed(1)}k</span>` : ''}
-                    <div class="w-full max-w-[20px] rounded-t-md transition-all ${val > 0 ? 'bg-gradient-to-t from-[#7A4319] to-[#D97724]' : 'bg-stone-100'}" style="height:${pct}%" title="${idx+1}月: ¥${fmtMoney(val, 2)}"></div>
-                  </div>
-                `;
-              }).join('')}
-            </div>
-            <div class="flex justify-between px-1 pt-1.5">
-              ${monthlyActual.map((_, idx) => `<span class="flex-1 text-center text-[10px] text-stone-400 tabular-nums">${idx + 1}月</span>`).join('')}
-            </div>
-          </div>
-
-          <!-- Header & Button -->
-          <div class="flex items-center justify-between px-1">
-            <h2 class="text-sm font-semibold text-stone-700">分红流水记录 (${state.dividendLogs.length})</h2>
-            <button onclick="openRecordDividendModal()" class="text-xs font-medium bg-brand-orange text-white px-3.5 py-1.5 rounded-full shadow-sm hover:opacity-90 transition">
-              + 记一笔分红
-            </button>
-          </div>
-
-          <!-- Dividend Logs List -->
-          <div class="bg-white rounded-2xl soft-shadow divide-y divide-stone-100">
-            ${state.dividendLogs.length === 0 ? `<div class="p-6 text-center text-xs text-stone-400">暂无分红记录</div>` :
-              [...state.dividendLogs].sort((a, b) => b.date.localeCompare(a.date)).map(log => `
-                <div class="p-4 flex items-center justify-between">
-                  <div>
-                    <div class="text-sm font-semibold text-stone-800 flex items-center gap-1.5">
-                      <span>${log.holdingName}</span>
-                      ${log.appliedToCost ? `<span class="text-[9px] bg-orange-50 text-brand-orange px-1.5 py-0.5 rounded">已摊薄成本</span>` : ''}
-                    </div>
-                    <div class="text-[11px] text-stone-400 mt-0.5 tabular-nums">${log.date} · ${log.note || '现金分红'}</div>
-                  </div>
-                  <div class="text-right flex items-center gap-3">
-                    <span class="text-sm font-bold text-brand-orange tabular-nums">+¥${fmtMoney(log.amount, 2)}</span>
-                    <button onclick="deleteDividendLog('${log.id}')" class="text-stone-300 hover:text-rose-500 text-base leading-none">×</button>
-                  </div>
-                </div>
-              `).join('')
-            }
-          </div>
-
-          <!-- DCA Logs Preview -->
-          <div class="bg-white rounded-2xl p-4 soft-shadow space-y-2.5">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <span class="w-[3px] h-4 bg-sky-500 rounded-full"></span>
-                <h2 class="text-[14px] font-semibold text-stone-800">019260 定投历史记录 (${state.dcaLogs.length})</h2>
-              </div>
-              <button onclick="openDcaModal('fg_hkdiv')" class="text-xs text-brand-orange font-medium">+ 模拟定投</button>
-            </div>
-            <div class="divide-y divide-stone-100 max-h-52 overflow-y-auto">
-              ${[...state.dcaLogs].sort((a, b) => b.date.localeCompare(a.date)).map(d => `
-                <div class="py-2 flex items-center justify-between text-xs">
-                  <div>
-                    <div class="text-stone-700 font-medium tabular-nums">${d.date} · 净值 ${fmtMoney(d.nav, 4)}</div>
-                    <div class="text-[10px] text-stone-400 tabular-nums">扣费 ¥${fmtMoney(d.fee, 2)} · 净投 ¥${fmtMoney(d.netAmount, 2)} · 新增 ${fmtMoney(d.sharesAdded, 2)} 份</div>
-                  </div>
-                  <span class="font-semibold text-stone-800 tabular-nums">¥${fmtMoney(d.grossAmount, 2)}</span>
-                </div>
-              `).join('')}
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    // ---------------- My View ----------------
-    function renderMy() {
-      return `
-        <div class="space-y-4 animate-fade">
-          <div class="bg-white rounded-2xl p-4 soft-shadow space-y-3">
-            <h2 class="text-[15px] font-semibold text-stone-800 flex items-center gap-2">
-              <span class="w-[3px] h-4 bg-brand-orange rounded-full"></span>基础与目标设置
-            </h2>
-            <div class="space-y-3 text-sm">
-              <div>
-                <label class="block text-xs text-stone-500 mb-1">账户名称</label>
-                <input type="text" id="myAccountName" value="${state.accountName}" class="w-full border border-stone-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-brand-orange" />
-              </div>
-              <div>
-                <label class="block text-xs text-stone-500 mb-1">目标被动月薪（元/月，用于计算替代率）</label>
-                <input type="number" id="myTargetSalary" value="${state.targetMonthlySalary}" class="w-full border border-stone-200 rounded-xl px-3 py-2 text-sm tabular-nums focus:outline-none focus:border-brand-orange" />
-              </div>
-              <button onclick="saveMySettings()" class="w-full bg-brand-orange text-white py-2.5 rounded-xl text-sm font-semibold shadow-sm hover:opacity-90 transition">
-                保存目标设置
-              </button>
-            </div>
-          </div>
-
-          <div class="bg-white rounded-2xl p-4 soft-shadow space-y-3">
-            <h2 class="text-[15px] font-semibold text-stone-800 flex items-center gap-2">
-              <span class="w-[3px] h-4 bg-brand-orange rounded-full"></span>数据备份与恢复
-            </h2>
-            <p class="text-xs text-stone-400">所有持仓、分红及定投记录均自动保存在当前浏览器 localStorage 中。建议定期导出 JSON 备份。</p>
-            <div class="grid grid-cols-2 gap-2.5">
-              <button onclick="exportJSON()" class="py-2.5 border border-stone-200 rounded-xl text-xs font-semibold text-stone-700 hover:bg-stone-50 transition">
-                导出 JSON 备份
-              </button>
-              <label class="py-2.5 border border-stone-200 rounded-xl text-xs font-semibold text-stone-700 hover:bg-stone-50 transition text-center cursor-pointer">
-                导入 JSON 恢复
-                <input type="file" accept=".json" class="hidden" onchange="importJSON(event)" />
-              </label>
-            </div>
-            <button onclick="resetToDefaults()" class="w-full py-2.5 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl transition">
-              重置为 4 只默认持仓（招行/移动/平安/019260）
-            </button>
-          </div>
-        </div>
-      `;
-    }
-
-    // =========================================================
-    // 4. Interactive Modals & Actions
-    // =========================================================
-    function toggleHomeDetails() {
-      state.homeDetailsExpanded = !state.homeDetailsExpanded;
-      saveState();
-      render();
-    }
-
-    function openModal(html) {
-      document.getElementById('modalPanel').innerHTML = html;
-      const bg = document.getElementById('modalBackdrop');
-      bg.classList.remove('hidden');
-      bg.classList.add('flex');
-    }
-
-    function closeModal() {
-      const bg = document.getElementById('modalBackdrop');
-      bg.classList.add('hidden');
-      bg.classList.remove('flex');
-    }
-
-    function closeModalOnBackdrop(e) {
-      if (e.target.id === 'modalBackdrop') closeModal();
-    }
-
-    function openSettingsModal() {
-      openModal(`
-        <div class="space-y-4">
-          <div class="flex items-center justify-between">
-            <h3 class="text-base font-bold text-stone-800">设置目标被动月薪</h3>
-            <button onclick="closeModal()" class="text-stone-400 text-2xl leading-none">×</button>
-          </div>
-          <div class="space-y-3 text-sm">
-            <div>
-              <label class="block text-xs text-stone-500 mb-1">目标月薪（元/月）</label>
-              <input type="number" id="qsTarget" value="${state.targetMonthlySalary}" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums focus:outline-none focus:border-brand-orange" />
-            </div>
-            <button onclick="applyQuickSettings()" class="w-full bg-brand-orange text-white py-2.5 rounded-xl font-semibold">确认保存</button>
-          </div>
-        </div>
-      `);
-    }
-
-    function applyQuickSettings() {
-      state.targetMonthlySalary = Math.max(100, Number(document.getElementById('qsTarget').value) || 20000);
-      saveState();
-      closeModal();
-      render();
-      showToast('目标月薪已更新');
-    }
-
-    // 019260 Daily DCA Modal
-    function openDcaModal(holdingId) {
-      const h = state.holdings.find(x => x.id === holdingId);
-      if (!h) return;
-      const amount = Number(h.dcaAmount) || 200;
-      const fee = Number(h.dcaFee) || 0.24;
-      const net = amount - fee;
-
-      openModal(`
-        <div class="space-y-4">
-          <div class="flex items-center justify-between">
-            <h3 class="text-base font-bold text-stone-800">工作日定投模拟 · ${h.code}</h3>
-            <button onclick="closeModal()" class="text-stone-400 text-2xl leading-none">×</button>
-          </div>
-          <div class="bg-[#FAF6F0] rounded-xl p-3 text-xs space-y-1 text-stone-600 tabular-nums">
-            <div class="flex justify-between"><span>定投金额</span><span class="font-semibold">¥${fmtMoney(amount, 2)}</span></div>
-            <div class="flex justify-between"><span>申购手续费 (0.12%)</span><span class="font-semibold text-rose-500">-¥${fmtMoney(fee, 2)}</span></div>
-            <div class="flex justify-between border-t border-stone-200/70 pt-1"><span>实际净投入本金</span><span class="font-bold text-brand-orange">¥${fmtMoney(net, 2)}</span></div>
-          </div>
-          <div class="space-y-3 text-sm">
-            <div>
-              <label class="block text-xs text-stone-500 mb-1">定投日期</label>
-              <input type="date" id="dcaDate" value="${new Date().toISOString().slice(0, 10)}" class="w-full border border-stone-200 rounded-xl px-3 py-2 focus:outline-none focus:border-brand-orange" />
-            </div>
-            <div>
-              <label class="block text-xs text-stone-500 mb-1">当次确认净值（默认 1.1918）</label>
-              <input type="number" step="0.0001" id="dcaNav" value="${h.price}" oninput="previewDcaShares(${net})" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums focus:outline-none focus:border-brand-orange" />
-            </div>
-            <div class="text-xs text-stone-500 text-center tabular-nums" id="dcaSharePreview">
-              预计新增份额：<strong class="text-brand-orange">${(net / h.price).toFixed(2)}</strong> 份
-            </div>
-            <button onclick="confirmDca('${h.id}')" class="w-full bg-brand-orange text-white py-2.5 rounded-xl font-semibold shadow-sm">
-              确认定投并重算均价成本
-            </button>
-          </div>
-        </div>
-      `);
-    }
-
-    function previewDcaShares(net) {
-      const nav = Number(document.getElementById('dcaNav').value) || 0;
-      const el = document.getElementById('dcaSharePreview');
-      if (nav > 0 && el) {
-        el.innerHTML = `预计新增份额：<strong class="text-brand-orange">${(net / nav).toFixed(2)}</strong> 份`;
-      }
-    }
-
-    function confirmDca(holdingId) {
-      const h = state.holdings.find(x => x.id === holdingId);
-      if (!h) return;
-      const date = document.getElementById('dcaDate').value || new Date().toISOString().slice(0, 10);
-      const nav = Number(document.getElementById('dcaNav').value) || h.price;
-      if (nav <= 0) return showToast('请输入有效的确认净值');
-
-      const grossAmount = Number(h.dcaAmount) || 200;
-      const fee = Number(h.dcaFee) || 0.24;
-      const netAmount = grossAmount - fee;
-      const sharesAdded = netAmount / nav;
-
-      h.shares = Number(h.shares) + sharesAdded;
-      h.currentCycleCost = Number(h.currentCycleCost) + grossAmount;
-      h.price = nav;
-
-      state.dcaLogs.push({
-        id: 'dca_' + Date.now(),
-        date,
-        holdingId: h.id,
-        grossAmount,
-        fee,
-        netAmount,
-        nav,
-        sharesAdded,
-        note: '定投模拟入账'
-      });
-
-      saveState();
-      closeModal();
-      render();
-      showToast(`已定投 ¥${grossAmount}，新增 ${sharesAdded.toFixed(2)} 份，均价已重算`);
-    }
-
-    // Add Holding Modal
-    function openAddHoldingModal() {
-      openModal(`
-        <div class="space-y-4">
-          <div class="flex items-center justify-between">
-            <h3 class="text-base font-bold text-stone-800">新增股票 / 基金</h3>
-            <button onclick="closeModal()" class="text-stone-400 text-2xl leading-none">×</button>
-          </div>
-          <div class="space-y-3 text-sm">
-            <div class="grid grid-cols-2 gap-2.5">
-              <div>
-                <label class="block text-xs text-stone-500 mb-1">标的简称</label>
-                <input type="text" id="newName" placeholder="如：长江电力" class="w-full border border-stone-200 rounded-xl px-3 py-2" />
-              </div>
-              <div>
-                <label class="block text-xs text-stone-500 mb-1">代码</label>
-                <input type="text" id="newCode" placeholder="600900" class="w-full border border-stone-200 rounded-xl px-3 py-2" />
-              </div>
-            </div>
-            <div class="grid grid-cols-2 gap-2.5">
-              <div>
-                <label class="block text-xs text-stone-500 mb-1">类型</label>
-                <select id="newType" onchange="toggleNewTypeFields()" class="w-full border border-stone-200 rounded-xl px-3 py-2 bg-white">
-                  <option value="stock">股票</option>
-                  <option value="fund">基金</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-xs text-stone-500 mb-1">持仓数量 / 份额</label>
-                <input type="number" step="0.01" id="newShares" placeholder="1000" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums" />
-              </div>
-            </div>
-            <div class="grid grid-cols-2 gap-2.5">
-              <div>
-                <label class="block text-xs text-stone-500 mb-1">现价 / 净值</label>
-                <input type="number" step="0.0001" id="newPrice" placeholder="28.50" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums" />
-              </div>
-              <div>
-                <label class="block text-xs text-stone-500 mb-1">当前总成本 (元)</label>
-                <input type="number" step="0.01" id="newCycleCost" placeholder="28000" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums" />
-              </div>
-            </div>
-            <div class="grid grid-cols-2 gap-2.5">
-              <div>
-                <label class="block text-xs text-stone-500 mb-1">历史收益+分红抵减 (元)</label>
-                <input type="number" step="0.01" id="newOffset" value="0" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums" />
-              </div>
-              <div id="newDivField">
-                <label class="block text-xs text-stone-500 mb-1">近一年每股分红 (元)</label>
-                <input type="number" step="0.01" id="newDivVal" placeholder="0.94" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums" />
-              </div>
-            </div>
-            <button onclick="confirmAddHolding()" class="w-full bg-brand-orange text-white py-2.5 rounded-xl font-semibold">添加到持仓</button>
-          </div>
-        </div>
-      `);
-    }
-
-    function toggleNewTypeFields() {
-      const t = document.getElementById('newType').value;
-      const box = document.getElementById('newDivField');
-      if (t === 'fund') {
-        box.innerHTML = `<label class="block text-xs text-stone-500 mb-1">年化分红率参考 (%)</label><input type="number" step="0.1" id="newDivVal" value="5.0" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums" />`;
-      } else {
-        box.innerHTML = `<label class="block text-xs text-stone-500 mb-1">近一年每股分红 (元)</label><input type="number" step="0.01" id="newDivVal" placeholder="0.94" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums" />`;
-      }
-    }
-
-    function confirmAddHolding() {
-      const name = document.getElementById('newName').value.trim();
-      const code = document.getElementById('newCode').value.trim() || '000000';
-      const type = document.getElementById('newType').value;
-      const shares = Number(document.getElementById('newShares').value) || 0;
-      const price = Number(document.getElementById('newPrice').value) || 0;
-      const currentCycleCost = Number(document.getElementById('newCycleCost').value) || (shares * price);
-      const historicalOffset = Number(document.getElementById('newOffset').value) || 0;
-      const divVal = Number(document.getElementById('newDivVal').value) || 0;
-      if (!name) return showToast('请输入标的简称');
-
-      state.holdings.push({
-        id: 'h_' + Date.now(),
-        name,
-        code,
-        type,
-        shares,
-        price,
-        currentCycleCost,
-        historicalOffset,
-        offsetNote: historicalOffset > 0 ? `历史收益及分红累计抵减 ¥${fmtMoney(historicalOffset, 2)}` : '',
-        ttmDps: type === 'stock' ? divVal : 0,
-        annualDivRate: type === 'fund' ? divVal / 100 : 0,
-        payMonths: [7],
-        dcaEnabled: type === 'fund',
-        dcaAmount: 200,
-        dcaFee: 0.24
-      });
-      saveState();
-      closeModal();
-      render();
-      showToast(`已新增 ${name}`);
-    }
-
-    // Edit Holding Modal
-    function openEditHoldingModal(id) {
-      const h = state.holdings.find(x => x.id === id);
-      if (!h) return;
-      openModal(`
-        <div class="space-y-4">
-          <div class="flex items-center justify-between">
-            <h3 class="text-base font-bold text-stone-800">编辑 ${h.name} (${h.code})</h3>
-            <button onclick="closeModal()" class="text-stone-400 text-2xl leading-none">×</button>
-          </div>
-          <div class="space-y-3 text-sm">
-            <div class="grid grid-cols-2 gap-2.5">
-              <div>
-                <label class="block text-xs text-stone-500 mb-1">持仓数量 / 份额</label>
-                <input type="number" step="0.01" id="edShares" value="${h.shares}" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums" />
-              </div>
-              <div>
-                <label class="block text-xs text-stone-500 mb-1">现价 / 净值</label>
-                <input type="number" step="0.0001" id="edPrice" value="${h.price}" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums" />
-              </div>
-            </div>
-            <div class="grid grid-cols-2 gap-2.5">
-              <div>
-                <label class="block text-xs text-stone-500 mb-1">当前周期总成本 (元)</label>
-                <input type="number" step="0.01" id="edCycleCost" value="${h.currentCycleCost}" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums" />
-              </div>
-              <div>
-                <label class="block text-xs text-stone-500 mb-1">历史收益+分红抵减 (元)</label>
-                <input type="number" step="0.01" id="edOffset" value="${h.historicalOffset}" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums" />
-              </div>
-            </div>
-            <div>
-              <label class="block text-xs text-stone-500 mb-1">${h.type === 'fund' ? '预计年化分红率 (%)' : '近一年每股分红 (元)'}</label>
-              <input type="number" step="${h.type === 'fund' ? '0.1' : '0.01'}" id="edDivVal" value="${h.type === 'fund' ? (h.annualDivRate * 100).toFixed(2) : h.ttmDps}" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums" />
-            </div>
-            <button onclick="confirmEditHolding('${id}')" class="w-full bg-brand-orange text-white py-2.5 rounded-xl font-semibold">保存修改</button>
-          </div>
-        </div>
-      `);
-    }
-
-    function confirmEditHolding(id) {
-      const h = state.holdings.find(x => x.id === id);
-      if (!h) return;
-      h.shares = Number(document.getElementById('edShares').value) || 0;
-      h.price = Number(document.getElementById('edPrice').value) || 0;
-      h.currentCycleCost = Number(document.getElementById('edCycleCost').value) || 0;
-      h.historicalOffset = Number(document.getElementById('edOffset').value) || 0;
-      const divVal = Number(document.getElementById('edDivVal').value) || 0;
-      if (h.type === 'fund') {
-        h.annualDivRate = divVal / 100;
-      } else {
-        h.ttmDps = divVal;
-      }
-      saveState();
-      closeModal();
-      render();
-      showToast('标的已更新');
-    }
-
-    function deleteHolding(id) {
-      state.holdings = state.holdings.filter(x => x.id !== id);
-      saveState();
-      render();
-      showToast('已删除该标的');
-    }
-
-    // Record Dividend Modal
-    function openRecordDividendModal() {
-      openModal(`
-        <div class="space-y-4">
-          <div class="flex items-center justify-between">
-            <h3 class="text-base font-bold text-stone-800">记一笔分红</h3>
-            <button onclick="closeModal()" class="text-stone-400 text-2xl leading-none">×</button>
-          </div>
-          <div class="space-y-3 text-sm">
-            <div>
-              <label class="block text-xs text-stone-500 mb-1">选择持仓标的</label>
-              <select id="divHoldId" class="w-full border border-stone-200 rounded-xl px-3 py-2 bg-white">
-                ${state.holdings.map(h => `<option value="${h.id}">${h.name} (${h.code})</option>`).join('')}
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs text-stone-500 mb-1">派息日期</label>
-              <input type="date" id="divDate" value="${new Date().toISOString().slice(0, 10)}" class="w-full border border-stone-200 rounded-xl px-3 py-2" />
-            </div>
-            <div>
-              <label class="block text-xs text-stone-500 mb-1">分红金额 (元)</label>
-              <input type="number" step="0.01" id="divAmount" placeholder="如：2000.00" class="w-full border border-stone-200 rounded-xl px-3 py-2 tabular-nums" />
-            </div>
-            <div>
-              <label class="block text-xs text-stone-500 mb-1">备注</label>
-              <input type="text" id="divNote" placeholder="中期/年度现金分红" class="w-full border border-stone-200 rounded-xl px-3 py-2" />
-            </div>
-            <label class="flex items-center gap-2 text-xs text-stone-600 cursor-pointer pt-1">
-              <input type="checkbox" id="divApplyCost" checked class="w-4 h-4 accent-[#D97724]" />
-              <span>自动抵减持仓成本（同步摊薄全历史真实成本）</span>
-            </label>
-            <button onclick="confirmRecordDividend()" class="w-full bg-brand-orange text-white py-2.5 rounded-xl font-semibold">确认记录</button>
-          </div>
-        </div>
-      `);
-    }
-
-    function confirmRecordDividend() {
-      const holdId = document.getElementById('divHoldId').value;
-      const h = state.holdings.find(x => x.id === holdId);
-      const date = document.getElementById('divDate').value || new Date().toISOString().slice(0, 10);
-      const amount = Number(document.getElementById('divAmount').value) || 0;
-      const note = document.getElementById('divNote').value.trim() || '现金分红';
-      const applyToCost = document.getElementById('divApplyCost').checked;
-      if (!h || amount <= 0) return showToast('请输入有效分红金额');
-
-      state.dividendLogs.push({
-        id: 'div_' + Date.now(),
-        date,
-        holdingId: h.id,
-        holdingName: h.name,
-        amount,
-        note,
-        appliedToCost: applyToCost
-      });
-
-      if (applyToCost) {
-        h.historicalOffset = Number(h.historicalOffset) + amount;
-      }
-
-      saveState();
-      closeModal();
-      render();
-      showToast(applyToCost ? '分红已入账并自动抵减全历史成本' : '分红已入账');
-    }
-
-    function deleteDividendLog(id) {
-      const log = state.dividendLogs.find(d => d.id === id);
-      if (log && log.appliedToCost) {
-        const h = state.holdings.find(x => x.id === log.holdingId);
-        if (h) h.historicalOffset = Math.max(0, Number(h.historicalOffset) - Number(log.amount));
-      }
-      state.dividendLogs = state.dividendLogs.filter(d => d.id !== id);
-      saveState();
-      render();
-      showToast('已删除该条分红记录');
-    }
-
-    function saveMySettings() {
-      state.accountName = document.getElementById('myAccountName').value.trim() || '我的A股与红利组合';
-      state.targetMonthlySalary = Math.max(100, Number(document.getElementById('myTargetSalary').value) || 20000);
-      saveState();
-      render();
-      showToast('设置已保存');
-    }
-
-    function exportJSON() {
-      const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(state, null, 2));
-      const a = document.createElement('a');
-      a.setAttribute('href', dataStr);
-      a.setAttribute('download', `收息越薪备份_${new Date().toISOString().slice(0, 10)}.json`);
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      showToast('已导出 JSON 备份');
-    }
-
-    function importJSON(e) {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = function(evt) {
-        try {
-          const parsed = JSON.parse(evt.target.result);
-          if (parsed && Array.isArray(parsed.holdings)) {
-            state = { ...createDefaultState(), ...parsed };
-            saveState();
-            render();
-            showToast('JSON 备份导入成功');
-          } else {
-            showToast('无效的备份文件格式');
-          }
-        } catch (err) {
-          showToast('解析 JSON 失败');
-        }
-      };
-      reader.readAsText(file);
-    }
-
-    function resetToDefaults() {
-      state = createDefaultState();
-      saveState();
-      render();
-      showToast('已重置为 4 只默认持仓');
-    }
-
-    // Initial render
-    render();
-  </script>
-</body>
-</html>
+  <!-- 持仓页 -->
+  <div class="page" id="page-holdings">
+    <div class="seg">
+      <button id="mode-full" class="active" onclick="setCostMode('full')">全历史合并（含做T+分红）</button>
+      <button id="mode-cycle" onclick="setCostMode('cycle')">当前持仓周期口径</button>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <span style="font-size:12px;color:var(--muted);" id="holdingSummary"></span>
+      <button class="btn sm" onclick="openAddHolding()">+ 新增股票 / 基金</button>
+    </div>
+    <div id="holdingsList"></div>
+  </div>
+
+  <!-- 分红日历页 -->
+  <div class="page" id="page-dividend">
+    <div class="card">
+      <div class="cal-head">
+        <button onclick="shiftMonth(-1)">‹</button>
+        <b id="calTitle">2026年12月</b>
+        <button onclick="shiftMonth(1)">›</button>
+      </div>
+      <div class="cal-grid" id="calGrid"></div>
+      <div class="legend">
+        <span><i class="dot reg"></i>登记日</span>
+        <span><i class="dot ex"></i>除息日</span>
+        <span><i class="dot pay"></i>派息日</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="grid3">
+        <div><div class="metric-label">本月已到账</div><div class="metric-val green" id="calPaid">¥0.00</div></div>
+        <div><div class="metric-label">本月待到账</div><div class="metric-val" id="calPending">¥0.00</div></div>
+        <div><div class="metric-label">本月合计</div><div class="metric-val orange" id="calTotal">¥0.00</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <div class="left" id="selectedDayTitle">选中日期事件</div>
+        <button class="btn sm outline" onclick="openAddEvent()">+ 记一笔分
