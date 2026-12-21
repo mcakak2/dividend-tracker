@@ -278,4 +278,643 @@
     <div class="card">
       <div class="card-title">
         <div class="left" id="selectedDayTitle">选中日期事件</div>
-        <button class="btn sm outline" onclick="openAddEvent()">+ 记一笔分
+        <button class="btn sm outline" onclick="openAddEvent()">+ 记一笔分红</button>
+      </div>
+      <div id="selectedDayEvents" style="font-size:13px;color:var(--muted);">该日无分红事件</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><div class="left">12 个月分红分布</div></div>
+      <div class="bars" id="monthBars"></div>
+    </div>
+  </div>
+
+  <!-- 我的设置页 -->
+  <div class="page" id="page-me">
+    <div class="card">
+      <div class="card-title"><div class="left">目标设置</div></div>
+      <div class="form-group">
+        <label>目标被动月薪（元/月）</label>
+        <input type="number" id="targetSalaryInput" onchange="saveTargetSalary(this.value)" />
+      </div>
+      <button class="btn soft full" onclick="syncRemoteData(true)">立即拉取最新 dividend_data.json</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><div class="left">数据备份与恢复</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn outline" onclick="exportJSON()">导出 JSON 备份</button>
+        <button class="btn outline" onclick="document.getElementById('importFile').click()">导入 JSON 备份</button>
+        <input type="file" id="importFile" accept=".json" style="display:none" onchange="importJSON(event)" />
+        <button class="btn danger" onclick="resetDefaults()">恢复默认预设</button>
+      </div>
+      <p style="font-size:11px;color:var(--muted);margin-top:10px;">
+        提示：所有真实持仓、做 T 流水与分红记账仅保存在当前浏览器本地 <code>localStorage</code>，不会上传至公开仓库。
+      </p>
+    </div>
+  </div>
+</div>
+
+<!-- 底部导航 -->
+<div class="nav">
+  <div class="nav-inner">
+    <button class="active" onclick="switchTab('home', this)"><span class="ico">🏠</span>首页</button>
+    <button onclick="switchTab('holdings', this)"><span class="ico">💼</span>持仓</button>
+    <button onclick="switchTab('dividend', this)"><span class="ico">📅</span>分红</button>
+    <button onclick="switchTab('me', this)"><span class="ico">⚙️</span>我的</button>
+  </div>
+</div>
+
+<!-- 通用弹窗 -->
+<div class="modal-mask" id="modalMask" onclick="if(event.target===this) closeModal()">
+  <div class="modal" id="modalBody"></div>
+</div>
+
+<script>
+const STORAGE_KEY = 'shouxiyuexin_v3';
+
+const DEFAULT_DATA = {
+  targetMonthly: 20000,
+  costMode: 'full', // 'full' | 'cycle'
+  holdings: [
+    {
+      id: '600036', code: '600036', name: '招商银行', type: 'stock',
+      shares: 10000, price: 42.78, dps: 1.996,
+      fullCostTotal: 402269.60, // 含历史周期净价差与10,030分红
+      cycleCostTotal: 421177.12,
+      receivedDiv: 10030.00,
+      txs: [
+        { id: 't1', date: '2026-12-07', action: 'buy', price: 42.24, shares: 10000, fee: 40.48, note: '第7周期建仓' },
+        { id: 't2', date: '2026-12-09', action: 'buy', price: 42.00, shares: 5000, fee: 20.16, note: '加仓做T' },
+        { id: 't3', date: '2026-12-09', action: 'buy', price: 41.93, shares: 5000, fee: 20.13, note: '加仓做T' },
+        { id: 't4', date: '2026-12-09', action: 'sell', price: 42.00, shares: 10000, fee: 250.32, note: '日内卖出' },
+        { id: 't5', date: '2026-12-15', action: 'sell', price: 42.80, shares: 10000, fee: 255.08, note: '高抛做T' },
+        { id: 't6', date: '2026-12-15', action: 'buy', price: 42.65, shares: 10000, fee: 40.95, note: '低吸接回' },
+        { id: 't7', date: '2026-07-09', action: 'div', price: 0, shares: 0, fee: 0, amount: 10030, note: '2025年度分红派息' }
+      ]
+    },
+    {
+      id: '600941', code: '600941', name: '中国移动', type: 'stock',
+      shares: 1000, price: 103.62, dps: 4.70,
+      fullCostTotal: 95347.00, // 已计入12-21做T预估净利238.35
+      cycleCostTotal: 102913.15,
+      receivedDiv: 0,
+      txs: [
+        { id: 'm1', date: '2026-11-30', action: 'buy', price: 104.77, shares: 1000, fee: 10.05, note: '第2周期建仓' },
+        { id: 'm2', date: '2026-12-21', action: 'buy', price: 103.29, shares: 1000, fee: 9.90, note: '日内做T买入(估税费)' },
+        { id: 'm3', date: '2026-12-21', action: 'sell', price: 103.60, shares: 1000, fee: 61.75, note: '日内做T卖出(估税费)' }
+      ]
+    },
+    {
+      id: '601318', code: '601318', name: '中国平安', type: 'stock',
+      shares: 500, price: 53.69, dps: 2.55,
+      fullCostTotal: -3022.00, // 白嫖负成本仓 -6.044/股
+      cycleCostTotal: -3022.00,
+      receivedDiv: 0,
+      txs: [
+        { id: 'p1', date: '2026-11-30', action: 'sell', price: 56.01, shares: 7500, fee: 250.37, note: '大幅高抛锁定负成本' }
+      ]
+    },
+    {
+      id: '019260', code: '019260', name: '富国恒生港股通红利低波ETF联接A', type: 'fund',
+      shares: 22726.30, price: 1.1918, dps: 0.0596,
+      fullCostTotal: 28723.11,
+      cycleCostTotal: 28723.11,
+      receivedDiv: 0,
+      dcaAmount: 200, dcaFee: 0.24,
+      txs: [
+        { id: 'f1', date: '2026-12-17', action: 'buy', price: 1.1918, shares: 167.61, fee: 0.24, note: '定投 ¥200.00' }
+      ]
+    }
+  ],
+  events: [
+    { id: 'e1', date: '2026-07-09', type: 'pay', code: '600036', name: '招商银行', amount: 10030.00, paid: true, desc: '年度现金分红已到账' }
+  ]
+};
+
+let state = loadState();
+let calYear = new Date().getFullYear();
+let calMonth = new Date().getMonth(); // 0-11
+let selectedDateStr = toDateStr(new Date());
+
+function toDateStr(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return JSON.parse(JSON.stringify(DEFAULT_DATA));
+}
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function fmt(n, digits = 2) {
+  return '¥' + Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+function getCostTotal(h) {
+  return state.costMode === 'full' ? Number(h.fullCostTotal) : Number(h.cycleCostTotal);
+}
+
+// 自动拉取 GitHub Actions 生成的 dividend_data.json
+async function syncRemoteData(manual = false) {
+  const badge = document.getElementById('syncStatus');
+  badge.textContent = '同步中...';
+  try {
+    const res = await fetch('./dividend_data.json?t=' + Date.now());
+    if (!res.ok) throw new Error('no json');
+    const data = await res.json();
+
+    // 更新股票现价
+    if (data.stocks) {
+      state.holdings.forEach(h => {
+        const s = data.stocks[h.code];
+        if (s && s.latest_price) h.price = Number(s.latest_price);
+      });
+    }
+    // 更新基金净值
+    if (data.funds) {
+      state.holdings.forEach(h => {
+        const f = data.funds[h.code];
+        if (f && f.nav) h.price = Number(f.nav);
+      });
+    }
+    // 合并分红日历事件（去重）
+    if (Array.isArray(data.calendar_events)) {
+      data.calendar_events.forEach(ev => {
+        const key = `${ev.date}_${ev.type}_${ev.code}`;
+        const exists = state.events.some(x => `${x.date}_${x.type}_${x.code}` === key);
+        if (!exists && /^\d{4}-\d{2}-\d{2}$/.test(ev.date)) {
+          state.events.push({
+            id: 'auto_' + key,
+            date: ev.date,
+            type: ev.type,
+            code: ev.code,
+            name: ev.name,
+            amount: 0,
+            paid: false,
+            desc: ev.desc || ''
+          });
+        }
+      });
+    }
+    saveState();
+    renderAll();
+    badge.textContent = '已同步 ' + (data.updated_at ? data.updated_at.slice(5, 10) : '最新');
+    if (manual) alert('已成功从 dividend_data.json 同步最新股价、净值与分红日历！');
+  } catch (e) {
+    badge.textContent = '本地模式';
+    if (manual) alert('未检测到同目录下的 dividend_data.json，当前使用本地缓存数据。');
+  }
+}
+
+function switchTab(tab, btn) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById('page-' + tab).classList.add('active');
+  document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderAll();
+}
+
+function setCostMode(mode) {
+  state.costMode = mode;
+  document.getElementById('mode-full').classList.toggle('active', mode === 'full');
+  document.getElementById('mode-cycle').classList.toggle('active', mode === 'cycle');
+  saveState();
+  renderAll();
+}
+
+function renderAll() {
+  renderHome();
+  renderHoldings();
+  renderDividendPage();
+  document.getElementById('targetSalaryInput').value = state.targetMonthly;
+}
+
+function renderHome() {
+  let estAnnualDiv = 0;
+  let posCostSum = 0;
+  let receivedDivSum = 0;
+
+  state.holdings.forEach(h => {
+    estAnnualDiv += Number(h.shares) * Number(h.dps);
+    receivedDivSum += Number(h.receivedDiv || 0);
+    const c = getCostTotal(h);
+    if (c > 0) posCostSum += c;
+  });
+
+  const monthly = estAnnualDiv / 12;
+  const yieldPct = posCostSum > 0 ? (estAnnualDiv / posCostSum) * 100 : 0;
+  const ratio = state.targetMonthly > 0 ? Math.min(100, (monthly / state.targetMonthly) * 100) : 0;
+
+  document.getElementById('heroMonthly').innerHTML = `${fmt(monthly)} <span>/月</span>`;
+  document.getElementById('heroYield').textContent = `真实总股息率 ${yieldPct.toFixed(2)}%`;
+  document.getElementById('homeAnnualYield').textContent = `${yieldPct.toFixed(2)}%`;
+  document.getElementById('homeReceivedDiv').textContent = fmt(receivedDivSum, 0);
+  document.getElementById('homeEstAnnualDiv').textContent = fmt(estAnnualDiv, 0);
+
+  const circumference = 263.9;
+  document.getElementById('ringBar').style.strokeDashoffset = circumference * (1 - ratio / 100);
+  document.getElementById('ringPct').textContent = ratio.toFixed(1) + '%';
+
+  // 今日事项
+  const today = toDateStr(new Date());
+  document.getElementById('todayStr').textContent = today;
+  const tEvs = state.events.filter(e => e.date === today);
+  document.getElementById('todayEvents').innerHTML = tEvs.length
+    ? tEvs.map(e => `<div class="row"><div><b>${e.name}</b><small>${e.desc}</small></div><span>${typeLabel(e.type)}</span></div>`).join('')
+    : '今日暂无登记 / 除息 / 派息事件';
+
+  // 财务自由度里程碑
+  const ms = [
+    { name: '宽带话费', target: 300 },
+    { name: '水电燃气', target: 800 },
+    { name: '水果零食', target: 1500 },
+    { name: '一日三餐', target: 3000 },
+    { name: '日常出行', target: 5000 },
+    { name: '舒适生活', target: 10000 },
+    { name: '财务小康', target: 15000 },
+    { name: '目标月薪', target: state.targetMonthly }
+  ];
+  let doneCount = 0;
+  document.getElementById('milestoneGrid').innerHTML = ms.map(m => {
+    const done = monthly >= m.target;
+    if (done) doneCount++;
+    return `<div class="ms-item ${done ? 'done' : ''}"><div class="ms-dot"></div><div>${m.name}</div><div style="font-size:10px;">¥${m.target}</div></div>`;
+  }).join('');
+  document.getElementById('msProgress').textContent = `${doneCount}/${ms.length} 已达成`;
+}
+
+function renderHoldings() {
+  let totalMkt = 0;
+  state.holdings.forEach(h => totalMkt += Number(h.shares) * Number(h.price));
+  document.getElementById('holdingSummary').textContent = `共 ${state.holdings.length} 个标的 · 总市值 ${fmt(totalMkt, 0)}`;
+
+  document.getElementById('holdingsList').innerHTML = state.holdings.map(h => {
+    const costTotal = getCostTotal(h);
+    const unitCost = h.shares > 0 ? costTotal / h.shares : 0;
+    const annualDiv = h.shares * h.dps;
+    const isFree = costTotal <= 0;
+    const realYield = isFree ? '无限大' : ((h.dps / unitCost) * 100).toFixed(2) + '%';
+    const mktYield = h.price > 0 ? ((h.dps / h.price) * 100).toFixed(2) + '%' : '0.00%';
+    const digits = h.type === 'fund' ? 4 : 3;
+
+    return `
+      <div class="card">
+        <div class="holding-head">
+          <div><span class="h-name">${h.name}</span><span class="h-code">${h.code}</span></div>
+          <span class="h-tag ${isFree ? 'free' : ''}">${isFree ? '已回本白嫖' : (h.type === 'fund' ? '定投基金' : '股息股票')}</span>
+        </div>
+        <div class="h-grid">
+          <div><span>持仓数量</span><b>${Number(h.shares).toLocaleString('zh-CN', {maximumFractionDigits:2})}</b></div>
+          <div><span>真实成本</span><b style="color:${isFree ? 'var(--green)' : 'var(--text)'}">¥${unitCost.toFixed(digits)}</b></div>
+          <div><span>现价 / 净值</span><b>¥${Number(h.price).toFixed(digits)}</b></div>
+          <div><span>真实股息率</span><b style="color:var(--primary)">${realYield}</b></div>
+          <div><span>现价股息率</span><b>${mktYield}</b></div>
+          <div><span>预计年分红</span><b style="color:var(--green)">${fmt(annualDiv, 0)}</b></div>
+        </div>
+        <div class="h-actions">
+          <button class="btn sm soft" onclick="openTradeModal('${h.id}')">做 T / 加减仓</button>
+          <button class="btn sm outline" onclick="openTxHistory('${h.id}')">流水(${(h.txs||[]).length})</button>
+          ${h.code === '019260' ? `<button class="btn sm" onclick="simulateDCA('${h.id}')">+定投¥200</button>` : ''}
+          <button class="btn sm danger" onclick="deleteHolding('${h.id}')">删除</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function typeLabel(t) {
+  if (t === 'reg') return '<span style="color:var(--blue);font-weight:600;">登记日</span>';
+  if (t === 'ex') return '<span style="color:var(--orange);font-weight:600;">除息日</span>';
+  return '<span style="color:var(--green);font-weight:600;">派息日</span>';
+}
+
+function shiftMonth(delta) {
+  calMonth += delta;
+  if (calMonth < 0) { calMonth = 11; calYear--; }
+  if (calMonth > 11) { calMonth = 0; calYear++; }
+  renderDividendPage();
+}
+
+function renderDividendPage() {
+  document.getElementById('calTitle').textContent = `${calYear}年${calMonth + 1}月`;
+  const grid = document.getElementById('calGrid');
+  const dows = ['日','一','二','三','四','五','六'];
+  let html = dows.map(d => `<div class="cal-dow">${d}</div>`).join('');
+
+  const firstDay = new Date(calYear, calMonth, 1).getDay();
+  const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+  const todayStr = toDateStr(new Date());
+
+  for (let i = 0; i < firstDay; i++) {
+    html += `<div class="cal-cell other"></div>`;
+  }
+
+  let mPaid = 0, mPending = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dStr = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const evs = state.events.filter(e => e.date === dStr);
+    evs.forEach(e => {
+      if (e.type === 'pay') {
+        if (e.paid) mPaid += Number(e.amount || 0);
+        else mPending += Number(e.amount || 0);
+      }
+    });
+    const types = [...new Set(evs.map(e => e.type))];
+    const dots = types.map(t => `<i class="dot ${t}"></i>`).join('');
+    const cls = ['cal-cell'];
+    if (dStr === todayStr) cls.push('today');
+    if (dStr === selectedDateStr) cls.push('selected');
+    html += `<div class="${cls.join(' ')}" onclick="selectDate('${dStr}')"><div>${d}</div><div class="dots">${dots}</div></div>`;
+  }
+  grid.innerHTML = html;
+
+  document.getElementById('calPaid').textContent = fmt(mPaid);
+  document.getElementById('calPending').textContent = fmt(mPending);
+  document.getElementById('calTotal').textContent = fmt(mPaid + mPending);
+
+  // 选中日期事件
+  document.getElementById('selectedDayTitle').textContent = `${selectedDateStr} 分红事件`;
+  const selEvs = state.events.filter(e => e.date === selectedDateStr);
+  document.getElementById('selectedDayEvents').innerHTML = selEvs.length
+    ? selEvs.map(e => `
+        <div class="row">
+          <div><b>${e.name} (${e.code})</b><small>${e.desc || '分红事件'} ${e.amount ? '· ' + fmt(e.amount) : ''}</small></div>
+          <div style="text-align:right;">
+            <div>${typeLabel(e.type)}</div>
+            ${e.type === 'pay' && !e.paid ? `<button class="btn sm outline" style="margin-top:4px;" onclick="markEventPaid('${e.id}')">标记已到账</button>` : ''}
+          </div>
+        </div>`).join('')
+    : '该日无分红事件';
+
+  // 12 个月分布图
+  const monthlyTotals = Array(12).fill(0);
+  state.events.forEach(e => {
+    if (e.type === 'pay' && /^\d{4}-\d{2}/.test(e.date)) {
+      const mIdx = parseInt(e.date.slice(5, 7), 10) - 1;
+      monthlyTotals[mIdx] += Number(e.amount || 0);
+    }
+  });
+  const maxVal = Math.max(100, ...monthlyTotals);
+  document.getElementById('monthBars').innerHTML = monthlyTotals.map((v, i) => `
+    <div class="bar-col">
+      <div class="bar" style="height:${(v / maxVal) * 85}%;" title="${fmt(v)}"></div>
+      <div class="bar-lbl">${i + 1}</div>
+    </div>`).join('');
+}
+
+function selectDate(dStr) {
+  selectedDateStr = dStr;
+  renderDividendPage();
+}
+
+function markEventPaid(evId) {
+  const ev = state.events.find(e => e.id === evId);
+  if (!ev) return;
+  ev.paid = true;
+  const h = state.holdings.find(x => x.code === ev.code);
+  if (h && ev.amount > 0) {
+    h.receivedDiv = Number(h.receivedDiv || 0) + Number(ev.amount);
+    h.fullCostTotal = Number(h.fullCostTotal) - Number(ev.amount);
+    h.txs = h.txs || [];
+    h.txs.unshift({ id: 'div_' + Date.now(), date: ev.date, action: 'div', price: 0, shares: 0, fee: 0, amount: ev.amount, note: '分红到账自动摊薄' });
+  }
+  saveState();
+  renderAll();
+}
+
+// 019260 一键每日定投 ¥200
+function simulateDCA(id) {
+  const h = state.holdings.find(x => x.id === id);
+  if (!h) return;
+  const amt = Number(h.dcaAmount || 200);
+  const fee = Number(h.dcaFee || 0.24);
+  const netAmt = amt - fee;
+  const newShares = netAmt / Number(h.price);
+  h.shares = Number(h.shares) + newShares;
+  h.fullCostTotal = Number(h.fullCostTotal) + amt;
+  h.cycleCostTotal = Number(h.cycleCostTotal) + amt;
+  h.txs.unshift({
+    id: 'dca_' + Date.now(),
+    date: toDateStr(new Date()),
+    action: 'buy',
+    price: h.price,
+    shares: Number(newShares.toFixed(2)),
+    fee: fee,
+    note: `自动定投 ¥${amt}`
+  });
+  saveState();
+  renderAll();
+}
+
+// 弹窗控制
+function openModal(html) {
+  document.getElementById('modalBody').innerHTML = html;
+  document.getElementById('modalMask').classList.add('show');
+}
+function closeModal() {
+  document.getElementById('modalMask').classList.remove('show');
+}
+
+// 做 T / 加减仓弹窗
+function openTradeModal(id) {
+  const h = state.holdings.find(x => x.id === id);
+  if (!h) return;
+  openModal(`
+    <h3>${h.name} · 做 T / 加减仓 <span style="cursor:pointer" onclick="closeModal()">✕</span></h3>
+    <div class="form-group">
+      <label>操作类型</label>
+      <select id="txAction">
+        <option value="buy">买入（增加股数、增加总成本）</option>
+        <option value="sell">卖出（减少股数、回笼现金摊薄成本）</option>
+        <option value="div">分红到账（直接抵扣全历史成本）</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>日期</label><input type="date" id="txDate" value="${toDateStr(new Date())}" /></div>
+      <div class="form-group"><label>成交价 / 净值</label><input type="number" step="0.0001" id="txPrice" value="${h.price}" /></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>数量（股/份，分红可填0）</label><input type="number" step="0.01" id="txShares" value="1000" /></div>
+      <div class="form-group"><label>手续费/税费（元）</label><input type="number" step="0.01" id="txFee" value="0" /></div>
+    </div>
+    <div class="form-group"><label>备注（分红模式填到账金额也行）</label><input type="text" id="txNote" placeholder="例如：日内做T" /></div>
+    <button class="btn full" onclick="submitTrade('${h.id}')">确认记录并重算真实成本</button>
+  `);
+}
+
+function submitTrade(id) {
+  const h = state.holdings.find(x => x.id === id);
+  if (!h) return;
+  const action = document.getElementById('txAction').value;
+  const date = document.getElementById('txDate').value;
+  const price = Number(document.getElementById('txPrice').value || 0);
+  const shares = Number(document.getElementById('txShares').value || 0);
+  const fee = Number(document.getElementById('txFee').value || 0);
+  const note = document.getElementById('txNote').value.trim();
+
+  if (action === 'buy') {
+    const cost = price * shares + fee;
+    h.shares = Number(h.shares) + shares;
+    h.fullCostTotal = Number(h.fullCostTotal) + cost;
+    h.cycleCostTotal = Number(h.cycleCostTotal) + cost;
+    h.txs.unshift({ id: 'tx_' + Date.now(), date, action, price, shares, fee, note });
+  } else if (action === 'sell') {
+    const proceeds = price * shares - fee;
+    h.shares = Math.max(0, Number(h.shares) - shares);
+    h.fullCostTotal = Number(h.fullCostTotal) - proceeds;
+    h.cycleCostTotal = Number(h.cycleCostTotal) - proceeds;
+    h.txs.unshift({ id: 'tx_' + Date.now(), date, action, price, shares, fee, note });
+  } else if (action === 'div') {
+    const divAmt = Number(price || 0) > 0 && shares === 0 ? price : (price * shares);
+    h.receivedDiv = Number(h.receivedDiv || 0) + divAmt;
+    h.fullCostTotal = Number(h.fullCostTotal) - divAmt;
+    h.txs.unshift({ id: 'tx_' + Date.now(), date, action, price: 0, shares: 0, fee: 0, amount: divAmt, note });
+    state.events.push({ id: 'ev_' + Date.now(), date, type: 'pay', code: h.code, name: h.name, amount: divAmt, paid: true, desc: note || '手动分红记账' });
+  }
+  saveState();
+  closeModal();
+  renderAll();
+}
+
+function openTxHistory(id) {
+  const h = state.holdings.find(x => x.id === id);
+  if (!h) return;
+  const rows = (h.txs || []).map(t => `
+    <div class="row">
+      <div><b>${t.action === 'buy' ? '买入' : (t.action === 'sell' ? '卖出' : '分红')}</b> · ${t.date}<small>${t.note || ''}</small></div>
+      <div style="text-align:right;">${t.action === 'div' ? fmt(t.amount) : `${t.shares} @ ¥${t.price}`}<small>费 ¥${t.fee || 0}</small></div>
+    </div>`).join('') || '<div style="color:var(--muted);padding:12px 0;">暂无记录</div>';
+  openModal(`<h3>${h.name} · 交易流水 <span style="cursor:pointer" onclick="closeModal()">✕</span></h3><div class="tx-list">${rows}</div>`);
+}
+
+function openAddHolding() {
+  openModal(`
+    <h3>新增股票 / 基金 <span style="cursor:pointer" onclick="closeModal()">✕</span></h3>
+    <div class="form-row">
+      <div class="form-group"><label>代码</label><input id="nhCode" placeholder="如 515180" /></div>
+      <div class="form-group"><label>名称</label><input id="nhName" placeholder="如 红利ETF" /></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>类型</label><select id="nhType"><option value="stock">股票/ETF</option><option value="fund">场外基金</option></select></div>
+      <div class="form-group"><label>持仓数量</label><input type="number" step="0.01" id="nhShares" value="1000" /></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>现价/净值</label><input type="number" step="0.0001" id="nhPrice" value="1.00" /></div>
+      <div class="form-group"><label>总成本（元）</label><input type="number" step="0.01" id="nhCost" value="1000" /></div>
+    </div>
+    <div class="form-group"><label>近一年每份分红（元/股/年）</label><input type="number" step="0.0001" id="nhDps" value="0.05" /></div>
+    <button class="btn full" onclick="submitAddHolding()">保存新增标的</button>
+  `);
+}
+
+function submitAddHolding() {
+  const code = document.getElementById('nhCode').value.trim();
+  const name = document.getElementById('nhName').value.trim();
+  const type = document.getElementById('nhType').value;
+  const shares = Number(document.getElementById('nhShares').value || 0);
+  const price = Number(document.getElementById('nhPrice').value || 0);
+  const cost = Number(document.getElementById('nhCost').value || 0);
+  const dps = Number(document.getElementById('nhDps').value || 0);
+  if (!code || !name) return alert('请填写代码和名称');
+  state.holdings.push({ id: code + '_' + Date.now(), code, name, type, shares, price, dps, fullCostTotal: cost, cycleCostTotal: cost, receivedDiv: 0, txs: [] });
+  saveState();
+  closeModal();
+  renderAll();
+}
+
+function deleteHolding(id) {
+  if (!confirm('确定删除该标的吗？')) return;
+  state.holdings = state.holdings.filter(h => h.id !== id);
+  saveState();
+  renderAll();
+}
+
+function openAddEvent() {
+  openModal(`
+    <h3>新增分红日历事件 <span style="cursor:pointer" onclick="closeModal()">✕</span></h3>
+    <div class="form-row">
+      <div class="form-group"><label>日期</label><input type="date" id="evDate" value="${selectedDateStr}" /></div>
+      <div class="form-group"><label>类型</label>
+        <select id="evType">
+          <option value="reg">股权登记日（蓝点）</option>
+          <option value="ex">除权除息日（橙点）</option>
+          <option value="pay">派息日（绿点）</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>代码</label><input id="evCode" value="600036" /></div>
+      <div class="form-group"><label>名称</label><input id="evName" value="招商银行" /></div>
+    </div>
+    <div class="form-group"><label>预计/实收金额（元，可选）</label><input type="number" step="0.01" id="evAmt" value="0" /></div>
+    <div class="form-group"><label>备注说明</label><input id="evDesc" placeholder="如：2026年度分红预案" /></div>
+    <button class="btn full" onclick="submitAddEvent()">加入分红日历</button>
+  `);
+}
+
+function submitAddEvent() {
+  const date = document.getElementById('evDate').value;
+  const type = document.getElementById('evType').value;
+  const code = document.getElementById('evCode').value.trim();
+  const name = document.getElementById('evName').value.trim();
+  const amount = Number(document.getElementById('evAmt').value || 0);
+  const desc = document.getElementById('evDesc').value.trim();
+  state.events.push({ id: 'ev_' + Date.now(), date, type, code, name, amount, paid: false, desc });
+  saveState();
+  closeModal();
+  renderAll();
+}
+
+function saveTargetSalary(val) {
+  state.targetMonthly = Math.max(1000, Number(val || 20000));
+  saveState();
+  renderAll();
+}
+
+function exportJSON() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `dividend_backup_${toDateStr(new Date())}.json`;
+  a.click();
+}
+
+function importJSON(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      state = JSON.parse(ev.target.result);
+      saveState();
+      renderAll();
+      alert('导入成功！');
+    } catch (err) {
+      alert('JSON 格式有误');
+    }
+  };
+  reader.readAsText(file);
+}
+
+function resetDefaults() {
+  if (!confirm('确定恢复默认预设数据吗？这会覆盖本地记录。')) return;
+  state = JSON.parse(JSON.stringify(DEFAULT_DATA));
+  saveState();
+  renderAll();
+}
+
+// 初始化
+renderAll();
+syncRemoteData(false);
+</script>
+</body>
+</html>
