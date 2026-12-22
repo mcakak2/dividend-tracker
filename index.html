@@ -764,9 +764,25 @@ function markEventPaid(evId) {
   const h = state.holdings.find(x => x.code === ev.code);
   if (h && ev.amount > 0) {
     h.receivedDiv = Number(h.receivedDiv || 0) + Number(ev.amount);
-    h.fullCostTotal = Number(h.fullCostTotal) - Number(ev.amount);
-    h.txs = h.txs || [];
-    h.txs.unshift({ id: 'div_' + Date.now(), date: ev.date, action: 'div', price: 0, shares: 0, fee: 0, amount: ev.amount, note: '分红到账自动摊薄' });
+    if (h.type === 'fund' && h.price > 0) {
+      // 基金红利再投资：按当前净值增加份额，总成本不变
+      const addedShares = Number(ev.amount) / Number(h.price);
+      h.shares = Number(h.shares) + addedShares;
+      h.txs = h.txs || [];
+      h.txs.unshift({
+        id: 'div_reinv_' + Date.now(), date: ev.date, action: 'div',
+        price: Number(h.price), shares: Number(addedShares.toFixed(2)),
+        fee: 0, amount: ev.amount, note: `红利再投资 +${addedShares.toFixed(2)}份`
+      });
+    } else {
+      // 股票现金分红：抵扣全历史总成本
+      h.fullCostTotal = Number(h.fullCostTotal) - Number(ev.amount);
+      h.txs = h.txs || [];
+      h.txs.unshift({
+        id: 'div_' + Date.now(), date: ev.date, action: 'div',
+        price: 0, shares: 0, fee: 0, amount: ev.amount, note: '分红到账自动摊薄'
+      });
+    }
   }
   saveState();
   renderAll();
