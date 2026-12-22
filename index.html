@@ -106,10 +106,15 @@
     .h-code { font-size: 11px; color: var(--muted); margin-left: 6px; font-weight: 400; }
     .h-tag { font-size: 10px; padding: 2px 7px; border-radius: 99px; background: #FFF4E6; color: var(--primary); font-weight: 600; }
     .h-tag.free { background: #DCFCE7; color: var(--green); }
+    .h-tag.paused { background: #F3F4F6; color: #6B7280; }
     .h-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; font-size: 12px; }
     .h-grid div span { display: block; color: var(--muted); font-size: 11px; }
     .h-grid div b { font-size: 13px; color: var(--text); }
     .h-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+    .dca-note {
+      font-size: 11px; color: var(--primary-dark); background: #FFF7ED;
+      border: 1px dashed #F4C790; border-radius: 8px; padding: 5px 8px; margin-top: 6px;
+    }
 
     /* Buttons */
     .btn {
@@ -192,6 +197,7 @@
     }
     .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .tx-list { max-height: 220px; overflow-y: auto; margin-top: 8px; }
+    .fee-hint { font-size: 11px; color: var(--muted); margin-top: 3px; }
   </style>
 </head>
 <body>
@@ -292,10 +298,15 @@
   <!-- 我的设置页 -->
   <div class="page" id="page-me">
     <div class="card">
-      <div class="card-title"><div class="left">目标设置</div></div>
+      <div class="card-title"><div class="left">目标与默认费率</div></div>
       <div class="form-group">
         <label>目标被动月薪（元/月）</label>
         <input type="number" id="targetSalaryInput" onchange="saveTargetSalary(this.value)" />
+      </div>
+      <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:10px;">
+        • A 股买入默认费率：<b>0.0096%（万 0.96）</b><br>
+        • A 股卖出默认费率：<b>0.0596%（含万 5 印花税）</b><br>
+        • 场外基金默认定投费：<b>¥0.24 / 次（¥200 口径）</b>
       </div>
       <button class="btn soft full" onclick="syncRemoteData(true)">立即拉取最新 dividend_data.json</button>
     </div>
@@ -331,16 +342,18 @@
 </div>
 
 <script>
-const STORAGE_KEY = 'shouxiyuexin_v3';
+const STORAGE_KEY = 'shouxiyuexin_v4';
+const STOCK_BUY_FEE_RATE = 0.000096;  // 万0.96（银河实测口径）
+const STOCK_SELL_FEE_RATE = 0.000596; // 万5.96（含万5印花税）
 
 const DEFAULT_DATA = {
   targetMonthly: 20000,
-  costMode: 'full', // 'full' | 'cycle'
+  costMode: 'full',
   holdings: [
     {
       id: '600036', code: '600036', name: '招商银行', type: 'stock',
       shares: 10000, price: 42.78, dps: 1.996,
-      fullCostTotal: 402269.60, // 含历史周期净价差与10,030分红
+      fullCostTotal: 402269.60,
       cycleCostTotal: 421177.12,
       receivedDiv: 10030.00,
       txs: [
@@ -356,7 +369,7 @@ const DEFAULT_DATA = {
     {
       id: '600941', code: '600941', name: '中国移动', type: 'stock',
       shares: 1000, price: 103.62, dps: 4.70,
-      fullCostTotal: 95347.00, // 已计入12-21做T预估净利238.35
+      fullCostTotal: 95347.00,
       cycleCostTotal: 102913.15,
       receivedDiv: 0,
       txs: [
@@ -368,7 +381,7 @@ const DEFAULT_DATA = {
     {
       id: '601318', code: '601318', name: '中国平安', type: 'stock',
       shares: 500, price: 53.69, dps: 2.55,
-      fullCostTotal: -3022.00, // 白嫖负成本仓 -6.044/股
+      fullCostTotal: -3022.00,
       cycleCostTotal: -3022.00,
       receivedDiv: 0,
       txs: [
@@ -381,7 +394,10 @@ const DEFAULT_DATA = {
       fullCostTotal: 28723.11,
       cycleCostTotal: 28723.11,
       receivedDiv: 0,
-      dcaAmount: 200, dcaFee: 0.24,
+      autoDca: true,
+      dcaAmount: 200,
+      dcaFee: 0.24,
+      lastDcaDate: '2026-12-17',
       txs: [
         { id: 'f1', date: '2026-12-17', action: 'buy', price: 1.1918, shares: 167.61, fee: 0.24, note: '定投 ¥200.00' }
       ]
@@ -394,7 +410,7 @@ const DEFAULT_DATA = {
 
 let state = loadState();
 let calYear = new Date().getFullYear();
-let calMonth = new Date().getMonth(); // 0-11
+let calMonth = new Date().getMonth();
 let selectedDateStr = toDateStr(new Date());
 
 function toDateStr(d) {
@@ -424,6 +440,68 @@ function getCostTotal(h) {
   return state.costMode === 'full' ? Number(h.fullCostTotal) : Number(h.cycleCostTotal);
 }
 
+// 自动补全工作日定投（从 lastDcaDate 之后到今天之间的所有周一至周五）
+function processAutoDca() {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  let changed = false;
+
+  state.holdings.forEach(h => {
+    if (!h.autoDca || !h.dcaAmount || h.price <= 0) return;
+    if (!h.lastDcaDate) {
+      h.lastDcaDate = toDateStr(today);
+      changed = true;
+      return;
+    }
+
+    const parts = h.lastDcaDate.split('-').map(Number);
+    const cur = new Date(parts[0], parts[1] - 1, parts[2]);
+    cur.setDate(cur.getDate() + 1); // 从上次定投的下一天开始检查
+
+    while (cur <= today) {
+      const dow = cur.getDay(); // 0=周日, 6=周六
+      if (dow >= 1 && dow <= 5) {
+        const dStr = toDateStr(cur);
+        const amt = Number(h.dcaAmount);
+        const fee = Number(h.dcaFee || 0);
+        const netAmt = amt - fee;
+        const newShares = netAmt / Number(h.price);
+
+        h.shares = Number(h.shares) + newShares;
+        h.fullCostTotal = Number(h.fullCostTotal) + amt;
+        h.cycleCostTotal = Number(h.cycleCostTotal) + amt;
+        h.txs = h.txs || [];
+        h.txs.unshift({
+          id: 'autodca_' + dStr + '_' + h.code,
+          date: dStr,
+          action: 'buy',
+          price: Number(h.price),
+          shares: Number(newShares.toFixed(2)),
+          fee: fee,
+          note: `自动定投 ¥${amt}`
+        });
+        h.lastDcaDate = dStr;
+        changed = true;
+      }
+      cur.setDate(cur.getDate() + 1);
+    }
+  });
+
+  if (changed) saveState();
+}
+
+function toggleAutoDca(id) {
+  const h = state.holdings.find(x => x.id === id);
+  if (!h) return;
+  h.autoDca = !h.autoDca;
+  if (h.autoDca) {
+    // 恢复定投时从今天重新开始计，避免补扣停投期间的日期
+    h.lastDcaDate = toDateStr(new Date());
+  }
+  saveState();
+  renderAll();
+}
+
 // 自动拉取 GitHub Actions 生成的 dividend_data.json
 async function syncRemoteData(manual = false) {
   const badge = document.getElementById('syncStatus');
@@ -433,21 +511,18 @@ async function syncRemoteData(manual = false) {
     if (!res.ok) throw new Error('no json');
     const data = await res.json();
 
-    // 更新股票现价
     if (data.stocks) {
       state.holdings.forEach(h => {
         const s = data.stocks[h.code];
         if (s && s.latest_price) h.price = Number(s.latest_price);
       });
     }
-    // 更新基金净值
     if (data.funds) {
       state.holdings.forEach(h => {
         const f = data.funds[h.code];
         if (f && f.nav) h.price = Number(f.nav);
       });
     }
-    // 合并分红日历事件（去重）
     if (Array.isArray(data.calendar_events)) {
       data.calendar_events.forEach(ev => {
         const key = `${ev.date}_${ev.type}_${ev.code}`;
@@ -466,11 +541,15 @@ async function syncRemoteData(manual = false) {
         }
       });
     }
+    // 同步到最新净值后再自动补齐工作日定投
+    processAutoDca();
     saveState();
     renderAll();
     badge.textContent = '已同步 ' + (data.updated_at ? data.updated_at.slice(5, 10) : '最新');
-    if (manual) alert('已成功从 dividend_data.json 同步最新股价、净值与分红日历！');
+    if (manual) alert('已成功同步最新股价、净值、分红日历，并检查了工作日自动定投！');
   } catch (e) {
+    processAutoDca();
+    renderAll();
     badge.textContent = '本地模式';
     if (manual) alert('未检测到同目录下的 dividend_data.json，当前使用本地缓存数据。');
   }
@@ -525,7 +604,6 @@ function renderHome() {
   document.getElementById('ringBar').style.strokeDashoffset = circumference * (1 - ratio / 100);
   document.getElementById('ringPct').textContent = ratio.toFixed(1) + '%';
 
-  // 今日事项
   const today = toDateStr(new Date());
   document.getElementById('todayStr').textContent = today;
   const tEvs = state.events.filter(e => e.date === today);
@@ -533,7 +611,6 @@ function renderHome() {
     ? tEvs.map(e => `<div class="row"><div><b>${e.name}</b><small>${e.desc}</small></div><span>${typeLabel(e.type)}</span></div>`).join('')
     : '今日暂无登记 / 除息 / 派息事件';
 
-  // 财务自由度里程碑
   const ms = [
     { name: '宽带话费', target: 300 },
     { name: '水电燃气', target: 800 },
@@ -567,11 +644,19 @@ function renderHoldings() {
     const mktYield = h.price > 0 ? ((h.dps / h.price) * 100).toFixed(2) + '%' : '0.00%';
     const digits = h.type === 'fund' ? 4 : 3;
 
+    let tagClass = 'h-tag';
+    let tagText = h.type === 'fund' ? '定投基金' : '股息股票';
+    if (isFree) { tagClass += ' free'; tagText = '已回本白嫖'; }
+    else if (h.type === 'fund' && h.dcaAmount) {
+      if (h.autoDca) { tagText = `每工作日自动定投¥${h.dcaAmount}`; }
+      else { tagClass += ' paused'; tagText = '已暂停定投'; }
+    }
+
     return `
       <div class="card">
         <div class="holding-head">
           <div><span class="h-name">${h.name}</span><span class="h-code">${h.code}</span></div>
-          <span class="h-tag ${isFree ? 'free' : ''}">${isFree ? '已回本白嫖' : (h.type === 'fund' ? '定投基金' : '股息股票')}</span>
+          <span class="${tagClass}">${tagText}</span>
         </div>
         <div class="h-grid">
           <div><span>持仓数量</span><b>${Number(h.shares).toLocaleString('zh-CN', {maximumFractionDigits:2})}</b></div>
@@ -581,10 +666,11 @@ function renderHoldings() {
           <div><span>现价股息率</span><b>${mktYield}</b></div>
           <div><span>预计年分红</span><b style="color:var(--green)">${fmt(annualDiv, 0)}</b></div>
         </div>
+        ${h.type === 'fund' && h.dcaAmount ? `<div class="dca-note">${h.autoDca ? `已开启自动联动净值定投（最近执行：${h.lastDcaDate || '今日'}，每笔自动扣费 ¥${h.dcaFee || 0}）` : '自动定投已暂停，点下方按钮可随时恢复'}</div>` : ''}
         <div class="h-actions">
           <button class="btn sm soft" onclick="openTradeModal('${h.id}')">做 T / 加减仓</button>
           <button class="btn sm outline" onclick="openTxHistory('${h.id}')">流水(${(h.txs||[]).length})</button>
-          ${h.code === '019260' ? `<button class="btn sm" onclick="simulateDCA('${h.id}')">+定投¥200</button>` : ''}
+          ${h.type === 'fund' && h.dcaAmount ? `<button class="btn sm ${h.autoDca ? 'outline' : ''}" onclick="toggleAutoDca('${h.id}')">${h.autoDca ? '暂停定投' : '恢复定投'}</button>` : ''}
           <button class="btn sm danger" onclick="deleteHolding('${h.id}')">删除</button>
         </div>
       </div>`;
@@ -614,9 +700,7 @@ function renderDividendPage() {
   const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
   const todayStr = toDateStr(new Date());
 
-  for (let i = 0; i < firstDay; i++) {
-    html += `<div class="cal-cell other"></div>`;
-  }
+  for (let i = 0; i < firstDay; i++) html += `<div class="cal-cell other"></div>`;
 
   let mPaid = 0, mPending = 0;
   for (let d = 1; d <= daysInMonth; d++) {
@@ -641,7 +725,6 @@ function renderDividendPage() {
   document.getElementById('calPending').textContent = fmt(mPending);
   document.getElementById('calTotal').textContent = fmt(mPaid + mPending);
 
-  // 选中日期事件
   document.getElementById('selectedDayTitle').textContent = `${selectedDateStr} 分红事件`;
   const selEvs = state.events.filter(e => e.date === selectedDateStr);
   document.getElementById('selectedDayEvents').innerHTML = selEvs.length
@@ -655,7 +738,6 @@ function renderDividendPage() {
         </div>`).join('')
     : '该日无分红事件';
 
-  // 12 个月分布图
   const monthlyTotals = Array(12).fill(0);
   state.events.forEach(e => {
     if (e.type === 'pay' && /^\d{4}-\d{2}/.test(e.date)) {
@@ -691,30 +773,6 @@ function markEventPaid(evId) {
   renderAll();
 }
 
-// 019260 一键每日定投 ¥200
-function simulateDCA(id) {
-  const h = state.holdings.find(x => x.id === id);
-  if (!h) return;
-  const amt = Number(h.dcaAmount || 200);
-  const fee = Number(h.dcaFee || 0.24);
-  const netAmt = amt - fee;
-  const newShares = netAmt / Number(h.price);
-  h.shares = Number(h.shares) + newShares;
-  h.fullCostTotal = Number(h.fullCostTotal) + amt;
-  h.cycleCostTotal = Number(h.cycleCostTotal) + amt;
-  h.txs.unshift({
-    id: 'dca_' + Date.now(),
-    date: toDateStr(new Date()),
-    action: 'buy',
-    price: h.price,
-    shares: Number(newShares.toFixed(2)),
-    fee: fee,
-    note: `自动定投 ¥${amt}`
-  });
-  saveState();
-  renderAll();
-}
-
 // 弹窗控制
 function openModal(html) {
   document.getElementById('modalBody').innerHTML = html;
@@ -724,15 +782,47 @@ function closeModal() {
   document.getElementById('modalMask').classList.remove('show');
 }
 
+// 根据你历史交割单费率自动估算税费默认值
+function autoCalcFee(holdingType) {
+  const action = document.getElementById('txAction').value;
+  const price = Number(document.getElementById('txPrice').value || 0);
+  const shares = Number(document.getElementById('txShares').value || 0);
+  const feeInput = document.getElementById('txFee');
+  const feeHint = document.getElementById('feeHint');
+  const amt = price * shares;
+
+  if (action === 'div') {
+    feeInput.value = '0.00';
+    feeHint.textContent = '分红到账默认税费 0 元';
+    return;
+  }
+  if (holdingType === 'fund') {
+    const est = action === 'buy' ? 0.24 : 0;
+    feeInput.value = est.toFixed(2);
+    feeHint.textContent = '按场外基金定投口径默认预估';
+    return;
+  }
+  if (action === 'buy') {
+    const est = amt * STOCK_BUY_FEE_RATE;
+    feeInput.value = est.toFixed(2);
+    feeHint.textContent = `已按历史费率 0.0096%（万0.96）自动估算 ≈ ¥${est.toFixed(2)}，可微调`;
+  } else {
+    const est = amt * STOCK_SELL_FEE_RATE;
+    feeInput.value = est.toFixed(2);
+    feeHint.textContent = `已按历史费率 0.0596%（含万5印花税）自动估算 ≈ ¥${est.toFixed(2)}，可微调`;
+  }
+}
+
 // 做 T / 加减仓弹窗
 function openTradeModal(id) {
   const h = state.holdings.find(x => x.id === id);
   if (!h) return;
+  const defaultShares = h.type === 'fund' ? 100 : 1000;
   openModal(`
     <h3>${h.name} · 做 T / 加减仓 <span style="cursor:pointer" onclick="closeModal()">✕</span></h3>
     <div class="form-group">
       <label>操作类型</label>
-      <select id="txAction">
+      <select id="txAction" onchange="autoCalcFee('${h.type}')">
         <option value="buy">买入（增加股数、增加总成本）</option>
         <option value="sell">卖出（减少股数、回笼现金摊薄成本）</option>
         <option value="div">分红到账（直接抵扣全历史成本）</option>
@@ -740,15 +830,17 @@ function openTradeModal(id) {
     </div>
     <div class="form-row">
       <div class="form-group"><label>日期</label><input type="date" id="txDate" value="${toDateStr(new Date())}" /></div>
-      <div class="form-group"><label>成交价 / 净值</label><input type="number" step="0.0001" id="txPrice" value="${h.price}" /></div>
+      <div class="form-group"><label>成交价 / 净值</label><input type="number" step="0.0001" id="txPrice" value="${h.price}" oninput="autoCalcFee('${h.type}')" /></div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label>数量（股/份，分红可填0）</label><input type="number" step="0.01" id="txShares" value="1000" /></div>
-      <div class="form-group"><label>手续费/税费（元）</label><input type="number" step="0.01" id="txFee" value="0" /></div>
+      <div class="form-group"><label>数量（股/份，分红可填0）</label><input type="number" step="0.01" id="txShares" value="${defaultShares}" oninput="autoCalcFee('${h.type}')" /></div>
+      <div class="form-group"><label>预估手续费/税费（元）</label><input type="number" step="0.01" id="txFee" value="0" /></div>
     </div>
-    <div class="form-group"><label>备注（分红模式填到账金额也行）</label><input type="text" id="txNote" placeholder="例如：日内做T" /></div>
+    <div class="fee-hint" id="feeHint"></div>
+    <div class="form-group" style="margin-top:8px;"><label>备注（分红模式填到账金额也行）</label><input type="text" id="txNote" placeholder="例如：日内做T" /></div>
     <button class="btn full" onclick="submitTrade('${h.id}')">确认记录并重算真实成本</button>
   `);
+  autoCalcFee(h.type);
 }
 
 function submitTrade(id) {
@@ -912,7 +1004,7 @@ function resetDefaults() {
   renderAll();
 }
 
-// 初始化
+// 初始化：先渲染，再同步最新价格/净值并自动补全工作日定投
 renderAll();
 syncRemoteData(false);
 </script>
