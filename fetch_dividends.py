@@ -1,100 +1,132 @@
 import json
-from datetime import datetime
+import datetime
 import akshare as ak
+import pandas as pd
 
-# 只需在这里维护你要追踪的公开代码
+# 1. 场内 A 股股票 & ETF 列表（以后新增直接在这里加一行）
 STOCKS = [
     {"code": "600036", "name": "招商银行"},
     {"code": "600941", "name": "中国移动"},
     {"code": "601318", "name": "中国平安"},
+    # {"code": "515180", "name": "红利ETF易方达"},
+    # {"code": "513530", "name": "港股通红利ETF"},
 ]
+
+# 2. 场外基金列表（以后新增直接在这里加一行）
 FUNDS = [
-    {"code": "019260", "name": "富国恒生港股通红利低波动ETF联接A"},
+    {"code": "019260", "name": "富国恒生港股通红利低波ETF联接A"},
 ]
 
-result = {
-    "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-    "stocks": {},
-    "funds": {},
-    "calendar_events": [],
-}
+def safe_str(val):
+    if pd.isna(val) or val is None:
+        return ""
+    s = str(val).strip()
+    if s in ("NaT", "None", "nan", "-", ""):
+        return ""
+    return s[:10]
 
-# 1. 抓取 A 股最新价与历史分红/除权除息日
-for item in STOCKS:
-    code = item["code"]
-    name = item["name"]
-    latest_price = None
+def safe_float(val):
     try:
-        spot = ak.stock_zh_a_spot_em()
-        row = spot[spot["代码"] == code]
-        if not row.empty:
-            latest_price = float(row.iloc[0]["最新价"])
-    except Exception as e:
-        print(f"[{code}] 获取现价失败: {e}")
+        if pd.isna(val) or val is None:
+            return 0.0
+        return float(str(val).replace("元", "").strip())
+    except Exception:
+        return 0.0
 
-    div_history = []
-    try:
-        # 获取东方财富/同花顺历史分红配送数据
-        df = ak.stock_history_dividend_detail(symbol=code, indicator="分红")
-        if df is not None and not df.empty:
-            df = df.head(6)  # 取最近6条记录
-            for _, r in df.iterrows():
-                rec = {
-                    "notice_date": str(r.get("公告日期", "")),
-                    "reg_date": str(r.get("股权登记日", "")),
-                    "ex_date": str(r.get("除权除息日", "")),
-                    "pay_date": str(r.get("派息日", r.get("红利发放日", ""))),
-                    "per_10_shares": float(r.get("派息(每10股)", 0) or 0),
-                    "progress": str(r.get("进度", "")),
-                }
-                div_history.append(rec)
-
-                # 生成前端分红日历的三色圆点事件
-                if rec["reg_date"] and rec["reg_date"] != "NaT":
-                    result["calendar_events"].append({
-                        "date": rec["reg_date"], "type": "reg", "code": code, "name": name,
-                        "desc": f"股权登记日（每10股派{rec['per_10_shares']}元）"
-                    })
-                if rec["ex_date"] and rec["ex_date"] != "NaT":
-                    result["calendar_events"].append({
-                        "date": rec["ex_date"], "type": "ex", "code": code, "name": name,
-                        "desc": f"除权除息日（每10股派{rec['per_10_shares']}元）"
-                    })
-                if rec["pay_date"] and rec["pay_date"] != "NaT":
-                    result["calendar_events"].append({
-                        "date": rec["pay_date"], "type": "pay", "code": code, "name": name,
-                        "desc": f"派息日（每10股派{rec['per_10_shares']}元）"
-                    })
-    except Exception as e:
-        print(f"[{code}] 获取分红失败: {e}")
-
-    result["stocks"][code] = {
-        "name": name,
-        "latest_price": latest_price,
-        "dividends": div_history,
+def main():
+    result = {
+        "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "stocks": {},
+        "funds": {},
+        "calendar_events": []
     }
 
-# 2. 抓取场外基金最新单位净值
-for fund in FUNDS:
-    code = fund["code"]
-    nav = None
-    nav_date = None
-    try:
-        df_nav = ak.fund_open_fund_info_em(symbol=code, indicator="单位净值走势")
-        if df_nav is not None and not df_nav.empty:
-            last = df_nav.iloc[-1]
-            nav = float(last["单位净值"])
-            nav_date = str(last["净值日期"])
-    except Exception as e:
-        print(f"[{code}] 获取净值失败: {e}")
+    # ========== 一、抓取场内股票/ETF最新价与分红公告 ==========
+    for item in STOCKS:
+        code, name = item["code"], item["name"]
+        stock_info = {"name": name, "latest_price": None}
 
-    result["funds"][code] = {
-        "name": fund["name"],
-        "nav": nav,
-        "nav_date": nav_date,
-    }
+        try:
+            hist = ak.stock_zh_a_hist(symbol=code, period="daily", adjust="")
+            if not hist.empty:
+                stock_info["latest_price"] = round(float(hist.iloc[-1]["收盘"]), 3)
+        except Exception as e:
+            print(f"[{code}] 获取股价失败: {e}")
 
-with open("dividend_data.json", "w", encoding="utf-8") as f:
-    json.dump(result, f, ensure_ascii=False, indent=2)
+        try:
+            div_df = ak.stock_fhps_detail_em(symbol=code)
+            if div_df is not None and not div_df.empty:
+                for _, row in div_df.tail(5).iterrows():
+                    ratio_10 = safe_float(row.get("现金分红-现金分红比例"))
+                    per_share = round(ratio_10 / 10.0, 6) if ratio_10 > 0 else 0.0
+                    desc = f"每10股派{ratio_10}元" if ratio_10 > 0 else "分红公告"
 
-print("dividend_data.json 更新完成！")
+                    date_map = [
+                        ("股权登记日", "reg", "股权登记日"),
+                        ("除权除息日", "ex", "除权除息日"),
+                        ("派息日", "pay", "派息日"),
+                    ]
+                    for col, ev_type, label in date_map:
+                        if col in div_df.columns:
+                            d_str = safe_str(row.get(col))
+                            if d_str and len(d_str) == 10 and d_str >= "2025-01-01":
+                                result["calendar_events"].append({
+                                    "date": d_str,
+                                    "type": ev_type,
+                                    "code": code,
+                                    "name": name,
+                                    "per_share": per_share,
+                                    "desc": f"{label} · {desc}"
+                                })
+        except Exception as e:
+            print(f"[{code}] 获取分红失败: {e}")
+
+        result["stocks"][code] = stock_info
+
+    # ========== 二、抓取场外基金最新净值与分红公告 ==========
+    for item in FUNDS:
+        code, name = item["code"], item["name"]
+        fund_info = {"name": name, "nav": None}
+
+        try:
+            nav_df = ak.fund_open_fund_info_em(symbol=code, indicator="单位净值走势")
+            if nav_df is not None and not nav_df.empty:
+                fund_info["nav"] = round(float(nav_df.iloc[-1]["单位净值"]), 4)
+        except Exception as e:
+            print(f"[{code}] 获取基金净值失败: {e}")
+
+        try:
+            f_div = ak.fund_open_fund_info_em(symbol=code, indicator="分红送配详情")
+            if f_div is not None and not f_div.empty:
+                for _, row in f_div.tail(5).iterrows():
+                    per_share = round(safe_float(row.get("每份分红")), 6)
+                    desc = f"每份派{per_share}元" if per_share > 0 else "基金分红"
+
+                    f_map = [
+                        ("权益登记日", "reg", "权益登记日"),
+                        ("除息日", "ex", "除息日"),
+                        ("红利发放日", "pay", "红利发放日"),
+                    ]
+                    for col, ev_type, label in f_map:
+                        if col in f_div.columns:
+                            d_str = safe_str(row.get(col))
+                            if d_str and len(d_str) == 10 and d_str >= "2025-01-01":
+                                result["calendar_events"].append({
+                                    "date": d_str,
+                                    "type": ev_type,
+                                    "code": code,
+                                    "name": name,
+                                    "per_share": per_share,
+                                    "desc": f"{label} · {desc}（基金）"
+                                })
+        except Exception as e:
+            print(f"[{code}] 获取基金分红失败: {e}")
+
+        result["funds"][code] = fund_info
+
+    with open("dividend_data.json", "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+    print(f"更新完成！共写入 {len(result['calendar_events'])} 条分红日历事件。")
+
+if __name__ == "__main__":
+    main()
