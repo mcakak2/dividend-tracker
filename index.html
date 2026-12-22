@@ -522,21 +522,31 @@ async function syncRemoteData(manual = false) {
         if (f && f.nav) h.price = Number(f.nav);
       });
     }
-    if (Array.isArray(data.calendar_events)) {
+if (Array.isArray(data.calendar_events)) {
       data.calendar_events.forEach(ev => {
         const key = `${ev.date}_${ev.type}_${ev.code}`;
-        const exists = state.events.some(x => `${x.date}_${x.type}_${x.code}` === key);
-        if (!exists && /^\d{4}-\d{2}-\d{2}$/.test(ev.date)) {
+        const perShare = Number(ev.per_share || 0);
+        const h = state.holdings.find(x => x.code === ev.code);
+        const calcAmount = (h && perShare > 0) ? Number((Number(h.shares) * perShare).toFixed(2)) : 0;
+
+        const existing = state.events.find(x => `${x.date}_${x.type}_${x.code}` === key);
+        if (!existing && /^\d{4}-\d{2}-\d{2}$/.test(ev.date)) {
           state.events.push({
             id: 'auto_' + key,
             date: ev.date,
             type: ev.type,
             code: ev.code,
             name: ev.name,
-            amount: 0,
+            per_share: perShare,
+            amount: calcAmount,
             paid: false,
             desc: ev.desc || ''
           });
+        } else if (existing && !existing.paid && calcAmount > 0) {
+          // 还未标记到账时，随最新持股数/份数自动刷新预计金额
+          existing.per_share = perShare;
+          existing.amount = calcAmount;
+          existing.desc = ev.desc || existing.desc;
         }
       });
     }
