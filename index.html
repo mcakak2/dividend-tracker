@@ -390,16 +390,16 @@ const DEFAULT_DATA = {
     },
     {
       id: '019260', code: '019260', name: '富国恒生港股通红利低波ETF联接A', type: 'fund',
-      shares: 22726.30, price: 1.1918, dps: 0.0596,
-      fullCostTotal: 28723.11,
-      cycleCostTotal: 28723.11,
+      shares: 22739.30, price: 1.1989, dps: 0.0596,
+      fullCostTotal: 28922.12,   // 22739.30 × 1.2719
+      cycleCostTotal: 28922.12,
       receivedDiv: 0,
       autoDca: true,
       dcaAmount: 200,
       dcaFee: 0.24,
-      lastDcaDate: '2026-12-17',
+      lastDcaDate: '2026-12-21', // 12-22在途定投将自动补齐
       txs: [
-        { id: 'f1', date: '2026-12-17', action: 'buy', price: 1.1918, shares: 167.61, fee: 0.24, note: '定投 ¥200.00' }
+        { id: 'f1', date: '2026-12-21', action: 'buy', price: 1.1989, shares: 22739.30, fee: 0, note: '按12-22截图校准基准' }
       ]
     }
   ],
@@ -456,10 +456,10 @@ function processAutoDca() {
 
     const parts = h.lastDcaDate.split('-').map(Number);
     const cur = new Date(parts[0], parts[1] - 1, parts[2]);
-    cur.setDate(cur.getDate() + 1); // 从上次定投的下一天开始检查
+    cur.setDate(cur.getDate() + 1);
 
     while (cur <= today) {
-      const dow = cur.getDay(); // 0=周日, 6=周六
+      const dow = cur.getDay();
       if (dow >= 1 && dow <= 5) {
         const dStr = toDateStr(cur);
         const amt = Number(h.dcaAmount);
@@ -495,7 +495,6 @@ function toggleAutoDca(id) {
   if (!h) return;
   h.autoDca = !h.autoDca;
   if (h.autoDca) {
-    // 恢复定投时从今天重新开始计，避免补扣停投期间的日期
     h.lastDcaDate = toDateStr(new Date());
   }
   saveState();
@@ -541,7 +540,6 @@ async function syncRemoteData(manual = false) {
         }
       });
     }
-    // 同步到最新净值后再自动补齐工作日定投
     processAutoDca();
     saveState();
     renderAll();
@@ -669,6 +667,7 @@ function renderHoldings() {
         ${h.type === 'fund' && h.dcaAmount ? `<div class="dca-note">${h.autoDca ? `已开启自动联动净值定投（最近执行：${h.lastDcaDate || '今日'}，每笔自动扣费 ¥${h.dcaFee || 0}）` : '自动定投已暂停，点下方按钮可随时恢复'}</div>` : ''}
         <div class="h-actions">
           <button class="btn sm soft" onclick="openTradeModal('${h.id}')">做 T / 加减仓</button>
+          <button class="btn sm outline" onclick="openAdjustModal('${h.id}')">调整成本/份额</button>
           <button class="btn sm outline" onclick="openTxHistory('${h.id}')">流水(${(h.txs||[]).length})</button>
           ${h.type === 'fund' && h.dcaAmount ? `<button class="btn sm ${h.autoDca ? 'outline' : ''}" onclick="toggleAutoDca('${h.id}')">${h.autoDca ? '暂停定投' : '恢复定投'}</button>` : ''}
           <button class="btn sm danger" onclick="deleteHolding('${h.id}')">删除</button>
@@ -780,6 +779,67 @@ function openModal(html) {
 }
 function closeModal() {
   document.getElementById('modalMask').classList.remove('show');
+}
+
+// 直接调整成本与股数/份额弹窗
+function openAdjustModal(id) {
+  const h = state.holdings.find(x => x.id === id);
+  if (!h) return;
+  const digits = h.type === 'fund' ? 4 : 3;
+  const unitFull = h.shares > 0 ? (h.fullCostTotal / h.shares).toFixed(digits) : '0';
+  const unitCycle = h.shares > 0 ? (h.cycleCostTotal / h.shares).toFixed(digits) : '0';
+  openModal(`
+    <h3>${h.name} · 直接校准 <span style="cursor:pointer" onclick="closeModal()">✕</span></h3>
+    <div class="form-row">
+      <div class="form-group"><label>持仓数量（股/份）</label><input type="number" step="0.01" id="adjShares" value="${h.shares}" oninput="previewAdjUnit('${digits}')" /></div>
+      <div class="form-group"><label>现价 / 最新净值</label><input type="number" step="0.0001" id="adjPrice" value="${h.price}" /></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>全历史总成本（元）</label><input type="number" step="0.01" id="adjFullCost" value="${Number(h.fullCostTotal).toFixed(2)}" oninput="previewAdjUnit('${digits}')" /></div>
+      <div class="form-group"><label>当前周期总成本（元）</label><input type="number" step="0.01" id="adjCycleCost" value="${Number(h.cycleCostTotal).toFixed(2)}" oninput="previewAdjUnit('${digits}')" /></div>
+    </div>
+    <div class="fee-hint" id="adjPreview" style="margin-bottom:10px;">
+      预览：全历史单价 ≈ ¥${unitFull} · 当前周期单价 ≈ ¥${unitCycle}
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>每份年分红（DPS）</label><input type="number" step="0.0001" id="adjDps" value="${h.dps}" /></div>
+      <div class="form-group"><label>累计已分红（元）</label><input type="number" step="0.01" id="adjRecDiv" value="${Number(h.receivedDiv || 0).toFixed(2)}" /></div>
+    </div>
+    <button class="btn full" onclick="submitAdjust('${h.id}')">保存校准结果</button>
+  `);
+}
+
+function previewAdjUnit(digits) {
+  const s = Number(document.getElementById('adjShares').value || 0);
+  const fc = Number(document.getElementById('adjFullCost').value || 0);
+  const cc = Number(document.getElementById('adjCycleCost').value || 0);
+  const u1 = s > 0 ? (fc / s).toFixed(Number(digits)) : '0';
+  const u2 = s > 0 ? (cc / s).toFixed(Number(digits)) : '0';
+  document.getElementById('adjPreview').textContent = `预览：全历史单价 ≈ ¥${u1} · 当前周期单价 ≈ ¥${u2}`;
+}
+
+function submitAdjust(id) {
+  const h = state.holdings.find(x => x.id === id);
+  if (!h) return;
+  h.shares = Number(document.getElementById('adjShares').value || 0);
+  h.price = Number(document.getElementById('adjPrice').value || 0);
+  h.fullCostTotal = Number(document.getElementById('adjFullCost').value || 0);
+  h.cycleCostTotal = Number(document.getElementById('adjCycleCost').value || 0);
+  h.dps = Number(document.getElementById('adjDps').value || 0);
+  h.receivedDiv = Number(document.getElementById('adjRecDiv').value || 0);
+  h.txs = h.txs || [];
+  h.txs.unshift({
+    id: 'adj_' + Date.now(),
+    date: toDateStr(new Date()),
+    action: 'buy',
+    price: h.shares > 0 ? Number((h.fullCostTotal / h.shares).toFixed(4)) : 0,
+    shares: h.shares,
+    fee: 0,
+    note: '手动直接校准持仓成本/份额'
+  });
+  saveState();
+  closeModal();
+  renderAll();
 }
 
 // 根据你历史交割单费率自动估算税费默认值
@@ -1004,7 +1064,6 @@ function resetDefaults() {
   renderAll();
 }
 
-// 初始化：先渲染，再同步最新价格/净值并自动补全工作日定投
 renderAll();
 syncRemoteData(false);
 </script>
