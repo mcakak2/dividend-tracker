@@ -1,9 +1,10 @@
 import json
 import datetime
+import urllib.request
 import akshare as ak
 import pandas as pd
 
-# 1. 场内 A 股股票 & ETF 列表（以后新增直接在这里加一行）
+# 1. 场内 A 股股票 & ETF 列表
 STOCKS = [
     {"code": "600036", "name": "招商银行"},
     {"code": "600941", "name": "中国移动"},
@@ -12,7 +13,7 @@ STOCKS = [
     # {"code": "513530", "name": "港股通红利ETF"},
 ]
 
-# 2. 场外基金列表（以后新增直接在这里加一行）
+# 2. 场外基金列表
 FUNDS = [
     {"code": "019260", "name": "富国恒生港股通红利低波ETF联接A"},
 ]
@@ -33,6 +34,48 @@ def safe_float(val):
     except Exception:
         return 0.0
 
+def get_stock_price_fallback(code):
+    """优先走腾讯/新浪轻量行情接口，避免 GitHub 海外 IP 被东方财富限流"""
+    prefix = "sh" if code.startswith(("6", "5", "9")) else "sz"
+    symbol = prefix + code
+
+    # 方案1：腾讯行情接口
+    try:
+        url = f"https://qt.gtimg.cn/q={symbol}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            text = resp.read().decode("gbk", errors="ignore")
+            parts = text.split("~")
+            if len(parts) > 3 and float(parts[3]) > 0:
+                return round(float(parts[3]), 3)
+    except Exception as e:
+        print(f"[{code}] 腾讯接口失败: {e}")
+
+    # 方案2：新浪行情接口
+    try:
+        url = f"https://hq.sinajs.cn/list={symbol}"
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "Mozilla/5.0",
+            "Referer": "https://finance.sina.com.cn"
+        })
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            text = resp.read().decode("gbk", errors="ignore")
+            data = text.split('"')[1].split(",")
+            if len(data) > 3 and float(data[3]) > 0:
+                return round(float(data[3]), 3)
+    except Exception as e:
+        print(f"[{code}] 新浪接口失败: {e}")
+
+    # 方案3：akshare 兜底
+    try:
+        hist = ak.stock_zh_a_hist(symbol=code, period="daily", adjust="")
+        if not hist.empty:
+            return round(float(hist.iloc[-1]["收盘"]), 3)
+    except Exception as e:
+        print(f"[{code}] akshare 接口失败: {e}")
+
+    return None
+
 def main():
     result = {
         "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -44,14 +87,10 @@ def main():
     # ========== 一、抓取场内股票/ETF最新价与分红公告 ==========
     for item in STOCKS:
         code, name = item["code"], item["name"]
-        stock_info = {"name": name, "latest_price": None}
-
-        try:
-            hist = ak.stock_zh_a_hist(symbol=code, period="daily", adjust="")
-            if not hist.empty:
-                stock_info["latest_price"] = round(float(hist.iloc[-1]["收盘"]), 3)
-        except Exception as e:
-            print(f"[{code}] 获取股价失败: {e}")
+        stock_info = {
+            "name": name,
+            "latest_price": get_stock_price_fallback(code)
+        }
 
         try:
             div_df = ak.stock_fhps_detail_em(symbol=code)
