@@ -1,17 +1,17 @@
 {
-  "updated_at": "2026-12-23 02:25:04",
+  "updated_at": "2026-12-23 02:40:34",
   "stocks": {
     "600036": {
       "name": "招商银行",
-      "latest_price": null
+      "latest_price": 43.47
     },
     "600941": {
       "name": "中国移动",
-      "latest_price": null
+      "latest_price": 104.36
     },
     "601318": {
       "name": "中国平安",
-      "latest_price": null
+      "latest_price": 54.54
     }
   },
   "funds": {
@@ -196,6 +196,22 @@
       "name": "中国平安",
       "per_share": 0.98,
       "desc": "除权除息日 · 每10股派9.8元"
+    },
+    {
+      "date": "2025-01-13",
+      "type": "reg",
+      "code": "019260",
+      "name": "富国恒生港股通红利低波ETF联接A",
+      "per_share": 0.0,
+      "desc": "权益登记日 · 基金分红（基金）"
+    },
+    {
+      "date": "2025-01-13",
+      "type": "ex",
+      "code": "019260",
+      "name": "富国恒生港股通红利低波ETF联接A",
+      "per_share": 0.0,
+      "desc": "除息日 · 基金分红（基金）"
     }
   ]
 }
