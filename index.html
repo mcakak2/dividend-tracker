@@ -502,6 +502,31 @@ function toggleAutoDca(id) {
 }
 
 // 自动拉取 GitHub Actions 生成的 dividend_data.json
+  // 前端直连腾讯行情接口：新增任何 A 股/ETF 都能实时抓现价，无需改 Python 脚本
+function fetchLiveStockPrices() {
+  const stocks = state.holdings.filter(h => h.type === 'stock' && /^\d{6}$/.test(h.code));
+  if (!stocks.length) return;
+  const symbols = stocks.map(h => (h.code.startsWith('6') || h.code.startsWith('5') || h.code.startsWith('9') ? 'sh' : 'sz') + h.code);
+  const s = document.createElement('script');
+  s.src = `https://qt.gtimg.cn/q=${symbols.join(',')}&t=${Date.now()}`;
+  s.onload = () => {
+    let updated = false;
+    stocks.forEach(h => {
+      const sym = (h.code.startsWith('6') || h.code.startsWith('5') || h.code.startsWith('9') ? 'sh' : 'sz') + h.code;
+      const raw = window['v_' + sym];
+      if (raw) {
+        const parts = raw.split('~');
+        if (parts.length > 3 && Number(parts[3]) > 0) {
+          h.price = Number(Number(parts[3]).toFixed(3));
+          updated = true;
+        }
+      }
+    });
+    if (updated) { saveState(); renderAll(); }
+    s.remove();
+  };
+  document.body.appendChild(s);
+}
 async function syncRemoteData(manual = false) {
   const badge = document.getElementById('syncStatus');
   badge.textContent = '同步中...';
@@ -561,6 +586,8 @@ if (Array.isArray(data.calendar_events)) {
     badge.textContent = '本地模式';
     if (manual) alert('未检测到同目录下的 dividend_data.json，当前使用本地缓存数据。');
   }
+  fetchLiveStockPrices();
+}
 }
 
 function switchTab(tab, btn) {
