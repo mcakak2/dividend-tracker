@@ -1,21 +1,21 @@
 {
-  "updated_at": "2026-12-24 03:11:18",
+  "updated_at": "2026-12-24 09:17:50",
   "stocks": {
     "600036": {
       "name": "招商银行",
-      "latest_price": 43.54
+      "latest_price": 43.8
     },
     "600941": {
       "name": "中国移动",
-      "latest_price": 104.46
+      "latest_price": 104.27
     },
     "601318": {
       "name": "中国平安",
-      "latest_price": 54.44
+      "latest_price": 54.3
     },
     "000651": {
       "name": "格力电器",
-      "latest_price": 39.13
+      "latest_price": 39.12
     }
   },
   "funds": {
