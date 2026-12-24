@@ -586,6 +586,21 @@ if (Array.isArray(data.calendar_events)) {
     badge.textContent = '本地模式';
     if (manual) alert('未检测到同目录下的 dividend_data.json，当前使用本地缓存数据。');
   }
+  if (Array.isArray(data.calendar_events)) {
+      const oneYearAgo = new Date();
+      oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+      const cutoff = toDateStr(oneYearAgo);
+
+      state.holdings.forEach(h => {
+        const recentRegs = data.calendar_events.filter(
+          ev => ev.code === h.code && ev.type === 'reg' && ev.date >= cutoff && Number(ev.per_share) > 0
+        );
+        if (recentRegs.length > 0) {
+          const annualDps = recentRegs.reduce((sum, ev) => sum + Number(ev.per_share), 0);
+          h.dps = Number(annualDps.toFixed(4));
+        }
+      });
+    }
   fetchLiveStockPrices();
 }
 
