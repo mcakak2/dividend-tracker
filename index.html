@@ -609,19 +609,6 @@ if (Array.isArray(data.calendar_events)) {
   }
   fetchLiveStockPrices();
 }
-    processAutoDca();
-    saveState();
-    renderAll();
-    badge.textContent = '已同步 ' + (data.updated_at ? data.updated_at.slice(5, 10) : '最新');
-    if (manual) alert('已成功同步最新股价、净值、分红日历，并检查了工作日自动定投！');
-  } catch (e) {
-    processAutoDca();
-    renderAll();
-    badge.textContent = '本地模式';
-    if (manual) alert('未检测到同目录下的 dividend_data.json，当前使用本地缓存数据。');
-  }
-  fetchLiveStockPrices();
-}
 
 function switchTab(tab, btn) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
