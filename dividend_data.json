@@ -1,27 +1,27 @@
 {
-  "updated_at": "2026-12-24 09:17:50",
+  "updated_at": "2026-12-25 09:14:20",
   "stocks": {
     "600036": {
       "name": "招商银行",
-      "latest_price": 43.8
+      "latest_price": 44.09
     },
     "600941": {
       "name": "中国移动",
-      "latest_price": 104.27
+      "latest_price": 104.65
     },
     "601318": {
       "name": "中国平安",
-      "latest_price": 54.3
+      "latest_price": 54.93
     },
     "000651": {
       "name": "格力电器",
-      "latest_price": 39.12
+      "latest_price": 39.58
     }
   },
   "funds": {
     "019260": {
       "name": "富国恒生港股通红利低波ETF联接A",
-      "nav": 1.2243
+      "nav": 1.2297
     }
   },
   "calendar_events": [
