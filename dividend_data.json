@@ -1,27 +1,27 @@
 {
-  "updated_at": "2026-12-28 09:34:44",
+  "updated_at": "2026-12-29 09:23:24",
   "stocks": {
     "600036": {
       "name": "招商银行",
-      "latest_price": 44.22
+      "latest_price": 44.75
     },
     "600941": {
       "name": "中国移动",
-      "latest_price": 106.25
+      "latest_price": 104.94
     },
     "601318": {
       "name": "中国平安",
-      "latest_price": 55.1
+      "latest_price": 55.33
     },
     "000651": {
       "name": "格力电器",
-      "latest_price": 39.35
+      "latest_price": 39.7
     }
   },
   "funds": {
     "019260": {
       "name": "富国恒生港股通红利低波ETF联接A",
-      "nav": 1.2289
+      "nav": 1.2342
     }
   },
   "calendar_events": [
@@ -72,6 +72,22 @@
       "name": "招商银行",
       "per_share": 1.003,
       "desc": "除权除息日 · 每10股派10.03元"
+    },
+    {
+      "date": "2027-01-04",
+      "type": "reg",
+      "code": "600036",
+      "name": "招商银行",
+      "per_share": 1.043,
+      "desc": "股权登记日 · 每10股派10.43元"
+    },
+    {
+      "date": "2027-01-05",
+      "type": "ex",
+      "code": "600036",
+      "name": "招商银行",
+      "per_share": 1.043,
+      "desc": "除权除息日 · 每10股派10.43元"
     },
     {
       "date": "2025-06-05",
